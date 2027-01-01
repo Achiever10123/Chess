@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Cooked Chess Lab</string>
+    <string name="webview_content_description">Cooked Chess Lab board and training interface</string>
+    <string name="error_no_internet">No internet connection. Connect to sync or use AI coaching.</string>
+    <string name="error_webview_load">Could not load local chess assets.</string>
+    <string name="action_retry">Retry</string>
+    <string name="status_loading">Loading Cooked Chess Lab...</string>
+</resources>

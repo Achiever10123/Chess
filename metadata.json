@@ -1,0 +1,6 @@
+{
+  "name": "Cooked Chess Lab",
+  "description": "Chess training WebView app with Chess.com auto sync, local backup, and Gemini roast and coach analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

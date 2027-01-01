@@ -1,0 +1,48 @@
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);color-scheme:dark;--bg:#eef1ea;--ink:#17261f;--card:#fff;--hot:#c2331f;--l:#e9dfc4;--d:#4f7a63}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#13201a;--ink:#e9f0e8;--card:#1e3027;--hot:#ff7a5c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#13201a;--ink:#e9f0e8;--card:#1e3027;--hot:#ff7a5c}
+html{background:#13201a;scroll-padding-top:env(safe-area-inset-top,0px);-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif;min-height:100vh}
+main{max-width:520px;margin:auto;padding:16px;box-sizing:border-box}
+h1{font-size:2.2rem;font-weight:800;margin:0 0 12px;line-height:1.1}
+button,textarea{font:inherit;color:inherit;background:var(--card);border:2px solid var(--ink);border-radius:6px;padding:7px 12px;cursor:pointer;touch-action:manipulation}
+nav button,.row button{min-height:48px;display:inline-flex;align-items:center;justify-content:center}
+button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+nav,.row{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+textarea{width:100%;box-sizing:border-box;min-height:140px;-webkit-user-select:text;user-select:text;cursor:text}
+.board{display:grid;grid-template-columns:repeat(8,1fr);border:3px solid var(--ink);width:100%;box-sizing:border-box}
+.board button{aspect-ratio:1;padding:0;border:0;border-radius:0;font-size:clamp(26px,9vw,48px);line-height:1;background:var(--l);touch-action:manipulation}
+.board button.d{background:var(--d)}
+.board button.sel{box-shadow:inset 0 0 0 4px var(--hot)}
+.board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+.board .b{color:#111}
+.msg{min-height:3em;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+.card{background:var(--card);border-left:8px solid var(--hot);padding:12px 16px;margin:10px 0}
+.card b{display:block;font-size:2rem;color:var(--hot)}
+.board button{position:relative;display:grid;place-items:center;min-width:0}
+.board svg{width:88%;height:88%;pointer-events:none}
+.board button.last{background-image:linear-gradient(#ffd83d88,#ffd83d88)}
+.board button.chk{background:#e5533d}
+.board button.dot::after{content:'';position:absolute;width:28%;height:28%;border-radius:50%;background:#0006}
+.board small{position:absolute;font:600 10px/1 system-ui;color:#000a}
+.board .rk{top:2px;left:2px}.board .fl{bottom:2px;right:2px}
+#set label{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:10px 0;min-height:48px}
+#set select,#set input,#user{font:inherit;color:inherit;background:var(--card);border:2px solid var(--ink);border-radius:6px;padding:8px;min-height:44px;box-sizing:border-box}
+#set input[type=checkbox]{width:24px;height:24px;min-height:24px;accent-color:var(--hot)}
+#set input[type=range]{padding:0}
+.board.s3 svg{width:96%;height:96%;filter:drop-shadow(1px 3px 2px #0009)}
+.update-banner b{font-size:1.15rem;margin-bottom:4px}
+.update-banner p{margin:4px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.update-section{margin-top:20px;padding-top:12px;border-top:2px solid var(--ink)}
+.update-section h2{font-size:1.15rem;margin:0 0 8px}
+.board-wrap{position:relative;width:100%;box-sizing:border-box}
+.board-arrows{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);pointer-events:none;z-index:6;overflow:visible}
+.board-arrows .arrow-g{transform-box:fill-box;transform-origin:center;animation:arrowIn .18s cubic-bezier(.22,1,.36,1) both}
+.board button.cap-pulse::before{content:'';position:absolute;inset:8%;border:4px solid #ffd83dcc;border-radius:50%;pointer-events:none;animation:capPulse .28s ease-out both;z-index:4}
+.board .piece-layer{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.board .piece-layer.piece-moving{z-index:8;will-change:transform}
+@keyframes arrowIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:scale(1)}}
+@keyframes capPulse{from{opacity:.95;transform:scale(.55)}to{opacity:0;transform:scale(1.18)}}
+@media(prefers-reduced-motion:reduce){
+  .board-arrows .arrow-g,.board button.cap-pulse::before{animation:none}
+}

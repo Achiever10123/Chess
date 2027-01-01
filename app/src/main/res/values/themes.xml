@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CookedChessLab" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/chess_bg_dark</item>
+        <item name="android:statusBarColor">@color/chess_bg_dark</item>
+        <item name="android:navigationBarColor">@color/chess_bg_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorBackground">@color/chess_bg_dark</item>
+    </style>
+
+    <style name="Theme.CookedChessLab.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/chess_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.CookedChessLab</item>
+    </style>
+</resources>

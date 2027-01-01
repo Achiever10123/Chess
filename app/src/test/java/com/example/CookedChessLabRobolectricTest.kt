@@ -1,0 +1,285 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.bridge.CookedChessBridge
+import com.example.data.AppUpdateChecker
+import com.example.data.ChessComSyncRepository
+import com.example.data.GeminiCoachService
+import com.example.data.NativeBackupStore
+import com.example.data.SyncResult
+import com.example.data.UpdateCheckResult
+import java.util.Calendar
+import java.util.TimeZone
+import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CookedChessLabRobolectricTest {
+
+    private fun utcMillis(year: Int, monthZeroBased: Int, day: Int): Long {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        cal.set(year, monthZeroBased, day, 12, 0, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    @Test
+    fun `app name matches Cooked Chess Lab`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Cooked Chess Lab", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `native backup store persists allowed keys and rejects invalid keys`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val writer = NativeBackupStore(context)
+
+        assertTrue(writer.saveSyncNow("opts", """{"theme":"Felt","user":"TheSilentAchiever"}"""))
+        assertTrue(writer.saveSyncNow("lab", """{"score":3,"streak":2,"again":1}"""))
+        assertTrue(writer.saveSyncNow("games", """{"games":{"id1":{"r":"win"}},"stats":null,"at":100}"""))
+        assertFalse(writer.saveSyncNow("evil_key", """{"bad":true}"""))
+        writer.saveLastSyncAt(1_767_225_600_000L)
+
+        // Fresh instance simulates app restart / update
+        val reader = NativeBackupStore(context)
+        assertTrue(reader.load("opts").contains("TheSilentAchiever"))
+        assertTrue(reader.load("lab").contains("\"score\":3"))
+        assertTrue(reader.load("games").contains("id1"))
+        assertEquals("", reader.load("evil_key"))
+        assertEquals(1_767_225_600_000L, reader.getLastSyncAt())
+    }
+
+    @Test
+    fun `initial sync selects last 6 months and incremental uses 40 day overlap`() {
+        val archives = listOf(
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/05",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/06",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/07",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/08",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/09",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/10",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/11",
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/12"
+        )
+        val now = utcMillis(2026, Calendar.DECEMBER, 31)
+
+        val initial = ChessComSyncRepository.selectArchiveUrls(archives, 0L, now)
+        assertEquals(6, initial.size)
+        assertTrue(initial.first().endsWith("2026/07"))
+        assertTrue(initial.last().endsWith("2026/12"))
+
+        val lastSync = utcMillis(2026, Calendar.DECEMBER, 15)
+        val incremental = ChessComSyncRepository.selectArchiveUrls(archives, lastSync, now)
+        assertEquals(2, incremental.size)
+        assertTrue(incremental.first().endsWith("2026/11"))
+        assertTrue(incremental.last().endsWith("2026/12"))
+    }
+
+    @Test
+    fun `sync sends User-Agent, filters unsafe archive hosts, and handles responses`() = runTest {
+        val seenAgents = mutableListOf<String?>()
+        val seenUrls = mutableListOf<String>()
+        val now = utcMillis(2026, Calendar.DECEMBER, 31)
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                seenAgents.add(req.header("User-Agent"))
+                val url = req.url.toString()
+                seenUrls.add(url)
+                val body = when {
+                    url.endsWith("/stats") -> """{"chess_rapid":{"last":{"rating":512}}}"""
+                    url.endsWith("/games/archives") -> """{"archives":[
+                        "https://api.chess.com/pub/player/thesilentachiever/games/2026/12",
+                        "https://evil.example.com/pub/player/thesilentachiever/games/2026/12"
+                    ]}"""
+                    url.endsWith("/games/2026/12") -> """{"games":[{"uuid":"u1"}]}"""
+                    else -> """{}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val repo = ChessComSyncRepository(
+            httpClient = client,
+            isOnlineCheck = { true },
+            clockMs = { now }
+        )
+
+        val result = repo.sync("TheSilentAchiever", 0L)
+        assertTrue(result is SyncResult.Success)
+        val success = result as SyncResult.Success
+        assertTrue(success.statsJson.contains("512"))
+        val archives = JSONArray(success.archivesJsonArray)
+        assertEquals(1, archives.length())
+        assertTrue(archives.getString(0).contains("u1"))
+        assertTrue(seenAgents.all { it == ChessComSyncRepository.USER_AGENT })
+        assertFalse(seenUrls.any { it.contains("evil.example.com") })
+    }
+
+    @Test
+    fun `sync returns clear errors when offline, invalid username, 404, or 429`() = runTest {
+        val offlineRepo = ChessComSyncRepository(isOnlineCheck = { false })
+        val offline = offlineRepo.sync("TheSilentAchiever", 0L)
+        assertTrue(offline is SyncResult.Error && (offline).message.contains("offline", ignoreCase = true))
+
+        val badUser = offlineRepo.sync("bad user!!", 0L)
+        assertTrue(badUser is SyncResult.Error && (badUser).message.contains("valid", ignoreCase = true))
+
+        val notFoundClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(404)
+                    .message("Not Found")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val notFound = ChessComSyncRepository(httpClient = notFoundClient, isOnlineCheck = { true })
+            .sync("nobody_here_12345", 0L)
+        assertTrue(notFound is SyncResult.Error && notFound.message.contains("not found", ignoreCase = true))
+
+        val rateLimitClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(429)
+                    .message("Too Many Requests")
+                    .body("{}".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val rateLimit = ChessComSyncRepository(httpClient = rateLimitClient, isOnlineCheck = { true })
+            .sync("TheSilentAchiever", 0L)
+        assertTrue(rateLimit is SyncResult.Error && rateLimit.message.contains("rate limit", ignoreCase = true))
+    }
+
+    @Test
+    fun `bridge clipboard copy and read round trip backup JSON`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bridge = CookedChessBridge(
+            context = context,
+            backupStore = NativeBackupStore(context),
+            syncRepo = ChessComSyncRepository(isOnlineCheck = { false }),
+            geminiService = GeminiCoachService(isOnlineCheck = { false }),
+            updateChecker = AppUpdateChecker(isOnlineCheck = { false }),
+            onActiveTabChanged = {}
+        )
+        val payload = """{"saved":{"games":{"g1":{"r":"win"}}}}"""
+        assertTrue(bridge.copyText(payload))
+        assertEquals(payload, bridge.readClipboard())
+        assertTrue(bridge.setUpdateRepo("Silent/CookedChess"))
+        assertEquals("Silent/CookedChess", bridge.getUpdateRepo())
+        assertFalse(bridge.setUpdateRepo("invalid repo"))
+        assertFalse(bridge.openReleaseUrl("https://evil.example.com/app.apk"))
+        bridge.detach()
+    }
+
+    @Test
+    fun `update checker compares semver tags and validates GitHub URLs`() {
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.0.1", "1.0"))
+        assertTrue(AppUpdateChecker.isNewerVersion("v1.2.0", "1.1.9"))
+        assertTrue(AppUpdateChecker.isNewerVersion("2.0", "1.9.9"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v1.0.0", "1.0"))
+        assertFalse(AppUpdateChecker.isNewerVersion("v0.9.9", "1.0"))
+        assertFalse(AppUpdateChecker.isNewerVersion("not-a-version", "1.0"))
+
+        assertTrue(AppUpdateChecker.isAllowedReleaseUrl("https://github.com/owner/repo/releases/tag/v1.0.2"))
+        assertFalse(AppUpdateChecker.isAllowedReleaseUrl("http://github.com/owner/repo/releases/tag/v1.0.2"))
+        assertFalse(AppUpdateChecker.isAllowedReleaseUrl("https://evil.example.com/releases/tag/v1.0.2"))
+    }
+
+    @Test
+    fun `update checker handles available, up to date, offline, and unsafe payloads`() = runTest {
+        val availableClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(
+                        """{"tag_name":"v1.2.0","html_url":"https://github.com/owner/repo/releases/tag/v1.2.0","body":"Faster sync."}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+        val checker = AppUpdateChecker(httpClient = availableClient, isOnlineCheck = { true })
+        val available = checker.checkLatestRelease("owner/repo", "1.0")
+        assertTrue(available is UpdateCheckResult.UpdateAvailable)
+        assertEquals("v1.2.0", (available as UpdateCheckResult.UpdateAvailable).latestVersion)
+
+        val upToDate = checker.checkLatestRelease("owner/repo", "1.2.0")
+        assertTrue(upToDate is UpdateCheckResult.UpToDate)
+
+        val offline = AppUpdateChecker(isOnlineCheck = { false })
+            .checkLatestRelease("owner/repo", "1.0")
+        assertTrue(offline is UpdateCheckResult.Error && offline.message.contains("offline", ignoreCase = true))
+
+        val unsafeClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(
+                        """{"tag_name":"v9.9.9","html_url":"https://evil.example.com/download.apk","body":"Nope"}"""
+                            .toResponseBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+            .build()
+        val unsafe = AppUpdateChecker(httpClient = unsafeClient, isOnlineCheck = { true })
+            .checkLatestRelease("owner/repo", "1.0")
+        assertTrue(unsafe is UpdateCheckResult.Error && unsafe.message.contains("security", ignoreCase = true))
+    }
+
+    @Test
+    fun `bundled web assets are complete, dark by default, and contain no claude dependency or keys`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val files = context.assets.list("www").orEmpty().toSet()
+        assertTrue(files.containsAll(listOf("index.html", "style.css", "app.js", "chess.js", "chess-js-LICENSE.txt")))
+
+        val html = context.assets.open("www/index.html").bufferedReader().use { it.readText() }
+        assertTrue(html.contains("""data-theme="dark""""))
+        assertTrue(html.contains("""id="a1""""))
+        assertTrue(html.contains("""id="a2""""))
+        assertTrue(html.contains("""id="hint""""))
+        assertTrue(html.contains("""id="suggest""""))
+
+        val appJs = context.assets.open("www/app.js").bufferedReader().use { it.readText() }
+        assertFalse(appJs.contains("window.claude"))
+        assertFalse(appJs.contains("AIza"))
+        assertTrue(appJs.contains("You coach a beginner rated about 500."))
+        assertTrue(appJs.contains("CookedChessBridge"))
+        assertTrue(appJs.contains("drawArrows"))
+        assertTrue(appJs.contains("animatePieceMove"))
+        assertTrue(appJs.contains("findSuggestedMove"))
+        assertTrue(appJs.contains("piece-layer"))
+    }
+}

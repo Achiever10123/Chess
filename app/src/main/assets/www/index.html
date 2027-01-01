@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#13201a">
+<title>Cooked Chess Lab</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body><main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="sh" x1="0" y1="0" x2="1" y2=".35"><stop offset="0" stop-color="#000" stop-opacity=".25"/><stop offset=".32" stop-color="#fff" stop-opacity=".7"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient></defs></svg>
+<h1>Don’t get cooked again</h1>
+<nav id="nav"></nav>
+<div id="updateBanner" class="card update-banner" hidden><b id="updateBannerTitle"></b><p id="updateBannerMsg"></p><div class="row"><button id="openUpdate">Open release</button><button id="dismissUpdate">Dismiss</button></div></div>
+<section id="cooked"><p id="task"></p><div class="board-wrap"><div class="board" id="b1"></div><svg class="board-arrows" id="a1" viewBox="0 0 800 800" aria-hidden="true"></svg></div><p class="msg" id="m1" aria-live="polite"></p>
+<div class="row"><button id="hint">Hint</button><button id="retry">Try again</button><button id="next">Next position</button></div><p id="score"></p></section>
+<section id="roast" hidden><p>Paste one game’s PGN.</p><textarea id="pgn" aria-label="PGN" placeholder="Paste PGN here"></textarea><div class="row"><button id="go">Roast my game</button><button id="pastePgn">Paste PGN</button></div><p class="msg" id="m2" aria-live="polite"></p></section>
+<section id="twin" hidden><p>The twin loves early wing pawn pushes and grabbing pieces. Punish it.</p><div class="board-wrap"><div class="board" id="b2"></div><svg class="board-arrows" id="a2" viewBox="0 0 800 800" aria-hidden="true"></svg></div><p class="msg" id="m3" aria-live="polite"></p><div class="row"><button id="new">New game</button><button id="undo">Undo</button><button id="suggest">Suggest move</button><button id="coach">Ask the coach</button></div></section>
+<section id="wrapped" hidden><p>Open your monthly games link, copy everything and paste it here to get daily insights.</p><textarea id="json" aria-label="Games data" placeholder="Paste stats, monthly games JSON, or backup here"></textarea><div class="row"><button id="read">Save pasted data</button><button id="sync">Sync now</button><button id="backup">Copy backup</button><button id="pasteJson">Paste</button></div><p class="msg" id="m4" aria-live="polite"></p><div id="days"></div></section>
+<section id="set" hidden></section>
+</main>
+<script src="chess.js"></script>
+<script src="app.js"></script></body></html>

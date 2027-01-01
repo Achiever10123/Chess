@@ -1,0 +1,261 @@
+package com.example.bridge
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import com.example.BuildConfig
+import com.example.data.AiResult
+import com.example.data.AppUpdateChecker
+import com.example.data.ChessComSyncRepository
+import com.example.data.GeminiCoachService
+import com.example.data.NativeBackupStore
+import com.example.data.SyncResult
+import com.example.data.UpdateCheckResult
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+class CookedChessBridge(
+    context: Context,
+    private val backupStore: NativeBackupStore,
+    private val syncRepo: ChessComSyncRepository,
+    private val geminiService: GeminiCoachService,
+    private val updateChecker: AppUpdateChecker,
+    private val onActiveTabChanged: (String) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var webViewRef: WeakReference<WebView>? = null
+    private var syncJob: Job? = null
+    private var aiJob: Job? = null
+    private var updateJob: Job? = null
+
+    fun attachWebView(webView: WebView) {
+        webViewRef = WeakReference(webView)
+    }
+
+    fun detach() {
+        webViewRef = null
+        syncJob?.cancel()
+        aiJob?.cancel()
+        updateJob?.cancel()
+        scope.cancel()
+    }
+
+    @JavascriptInterface
+    fun loadStore(key: String): String = backupStore.load(key)
+
+    @JavascriptInterface
+    fun saveStore(key: String, json: String) {
+        backupStore.save(key, json)
+    }
+
+    @JavascriptInterface
+    fun onTabChanged(tab: String) {
+        if (tab in ALLOWED_TABS) {
+            mainHandler.post { onActiveTabChanged(tab) }
+        }
+    }
+
+    @JavascriptInterface
+    fun getAppVersion(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun getUpdateRepo(): String {
+        val saved = backupStore.getUpdateRepo()
+        return if (saved.isNotBlank()) saved else BuildConfig.UPDATE_REPO
+    }
+
+    @JavascriptInterface
+    fun setUpdateRepo(repo: String): Boolean {
+        val trimmed = repo.trim()
+        if (trimmed.isEmpty()) {
+            backupStore.saveUpdateRepo("")
+            return true
+        }
+        if (!AppUpdateChecker.isValidRepo(trimmed)) {
+            return false
+        }
+        backupStore.saveUpdateRepo(trimmed)
+        return true
+    }
+
+    @JavascriptInterface
+    fun openReleaseUrl(url: String): Boolean {
+        if (!AppUpdateChecker.isAllowedReleaseUrl(url)) {
+            Log.w(TAG, "Blocked unsafe release URL")
+            return false
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed opening release URL", e)
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun checkForUpdate(silent: Boolean) {
+        val repo = getUpdateRepo()
+        if (repo.isBlank()) {
+            if (!silent) {
+                evalJs(
+                    "window.__cookedUpdateResult?.(${JSONObject.quote("error")}, ${JSONObject.quote("Set your GitHub repo (owner/repo) above to check for updates.")}, '', '', '');"
+                )
+            }
+            return
+        }
+        mainHandler.post {
+            updateJob?.cancel()
+            updateJob = scope.launch {
+                val result = updateChecker.checkLatestRelease(
+                    rawRepo = repo,
+                    currentVersion = BuildConfig.VERSION_NAME
+                )
+                when (result) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        val msg = "Version ${result.latestVersion} is available (installed: ${result.currentVersion})."
+                        evalJs(
+                            "window.__cookedUpdateResult?.('available', ${JSONObject.quote(msg)}, ${JSONObject.quote(result.latestVersion)}, ${JSONObject.quote(result.releaseUrl)}, ${JSONObject.quote(result.releaseNotes)});"
+                        )
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        if (!silent) {
+                            val msg = "You are up to date (version ${result.currentVersion})."
+                            evalJs(
+                                "window.__cookedUpdateResult?.('up_to_date', ${JSONObject.quote(msg)}, ${JSONObject.quote(result.latestVersion)}, '', '');"
+                            )
+                        }
+                    }
+                    is UpdateCheckResult.Error -> {
+                        if (!silent) {
+                            evalJs(
+                                "window.__cookedUpdateResult?.('error', ${JSONObject.quote(result.message)}, '', '', '');"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun copyText(text: String): Boolean {
+        return try {
+            val clipboard = appContext.getSystemService(ClipboardManager::class.java) ?: return false
+            val clip = ClipData.newPlainText("Cooked Chess Lab Backup", text)
+            clipboard.setPrimaryClip(clip)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Clipboard copy failed", e)
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun readClipboard(): String {
+        return try {
+            val clipboard = appContext.getSystemService(ClipboardManager::class.java) ?: return ""
+            val clip = clipboard.primaryClip ?: return ""
+            if (clip.itemCount == 0) return ""
+            clip.getItemAt(0).coerceToText(appContext)?.toString().orEmpty()
+        } catch (e: Exception) {
+            Log.e(TAG, "Clipboard read failed", e)
+            ""
+        }
+    }
+
+    @JavascriptInterface
+    fun syncChessCom(username: String, lastSyncAtMs: Double) {
+        val safeLastSync = if (lastSyncAtMs.isFinite() && lastSyncAtMs > 0.0) {
+            lastSyncAtMs.toLong()
+        } else {
+            backupStore.getLastSyncAt()
+        }
+        mainHandler.post {
+            syncJob?.cancel()
+            syncJob = scope.launch {
+                val result = syncRepo.sync(
+                    rawUsername = username,
+                    lastSyncAtMs = safeLastSync,
+                    onProgress = { status ->
+                        evalJs("window.__cookedSyncProgress?.(${JSONObject.quote(status)});")
+                    }
+                )
+                when (result) {
+                    is SyncResult.Success -> {
+                        backupStore.saveLastSyncAt(result.syncedAtMs)
+                        val statsArg = JSONObject.quote(result.statsJson)
+                        val archivesArg = JSONObject.quote(result.archivesJsonArray)
+                        evalJs(
+                            "window.__cookedSyncSuccess?.($statsArg, $archivesArg, ${result.syncedAtMs});"
+                        )
+                    }
+                    is SyncResult.Error -> {
+                        evalJs("window.__cookedSyncError?.(${JSONObject.quote(result.message)});")
+                    }
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun askGemini(reqId: String, prompt: String) {
+        if (!REQ_ID_REGEX.matches(reqId)) {
+            Log.w(TAG, "Rejected malformed Gemini request ID")
+            return
+        }
+        mainHandler.post {
+            aiJob?.cancel()
+            aiJob = scope.launch {
+                val quotedId = JSONObject.quote(reqId)
+                val result = geminiService.streamAnalysis(
+                    rawPrompt = prompt,
+                    onChunk = { accumulated ->
+                        evalJs("window.__cookedAiChunk?.($quotedId, ${JSONObject.quote(accumulated)});")
+                    }
+                )
+                when (result) {
+                    is AiResult.Success -> {
+                        evalJs("window.__cookedAiDone?.($quotedId, ${JSONObject.quote(result.text)});")
+                    }
+                    is AiResult.Error -> {
+                        evalJs("window.__cookedAiError?.($quotedId, ${JSONObject.quote(result.message)});")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun evalJs(script: String) {
+        mainHandler.post {
+            val view = webViewRef?.get() ?: return@post
+            view.evaluateJavascript(script, null)
+        }
+    }
+
+    companion object {
+        private const val TAG = "CookedChessBridge"
+        const val JS_INTERFACE_NAME = "CookedChessBridge"
+        private val ALLOWED_TABS = setOf("cooked", "roast", "twin", "wrapped", "set")
+        private val REQ_ID_REGEX = Regex("^ai_[0-9]{1,9}$")
+    }
+}
