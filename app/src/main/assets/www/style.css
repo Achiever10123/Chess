@@ -524,12 +524,6 @@ main {
   z-index: 6;
 }
 
-.task-line {
-  margin: 8px 2px 6px;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
 .coach-msg {
   margin: 8px 0 10px;
   padding: 10px 12px;
@@ -783,13 +777,6 @@ textarea:focus { outline: none; border-color: var(--accent); }
 
 .roast-send-btn { margin-top: 8px; }
 .roast-send-btn:disabled { opacity: 0.45; cursor: default; }
-
-.solved-check {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-  flex: 0 0 18px;
-}
 
 /* Segmented controls */
 .segmented {
@@ -1361,7 +1348,7 @@ nav {
   bottom: 0;
   z-index: 25;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 96px));
+  grid-template-columns: repeat(4, minmax(0, 108px));
   justify-content: center;
   padding: 4px max(4px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(4px, env(safe-area-inset-left, 0px));
   background: var(--bg);
@@ -1539,9 +1526,6 @@ nav button:active { opacity: 0.75; transform: scale(0.95); }
   .split-board {
     position: sticky;
     top: 8px;
-  }
-  .split-side .task-line {
-    margin-top: 2px;
   }
   .split-side .coach-msg {
     margin-top: 0;

@@ -24,7 +24,7 @@
       </div>
     </div>
 
-    <h1 class="topbar-title" id="headerTitle" hidden>Puzzles</h1>
+    <h1 class="topbar-title" id="headerTitle" hidden>Openings</h1>
 
     <div class="topbar-actions">
       <button type="button" class="icon-btn" id="headerUpdateBtn" aria-label="Check for updates" title="Updates">
@@ -60,28 +60,18 @@
   <section id="home" class="panel" role="tabpanel" aria-label="Home">
     <div class="launch-card">
       <div class="launch-meta">
-        <span class="launch-title">Daily Tactics</span>
-        <span class="launch-sub" id="homeLaunchSub">0 solved &middot; 0 streak</span>
+        <span class="launch-title">Evil Twin</span>
+        <span class="launch-sub" id="homeLaunchSub">Normal &middot; Untimed</span>
       </div>
       <button type="button" class="btn btn-primary" id="homeStartBtn">Play</button>
     </div>
 
     <div class="section-label">
       <span>Study &amp; Play</span>
-      <button type="button" class="text-link" id="homeSeeAllBtn">All puzzles</button>
+      <button type="button" class="text-link" id="homeSeeAllBtn">All openings</button>
     </div>
 
     <div class="grouped-list" id="quickAccessList">
-      <button type="button" class="list-row" data-nav="cooked">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.9 1.9 3.6-3.8"/>
-        </svg>
-        <span class="row-body">
-          <span class="row-title">Puzzles</span>
-          <span class="row-sub" id="homePuzzleSub">Stop mates and find checkmates</span>
-        </span>
-        <svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
-      </button>
 
       <button type="button" class="list-row" data-nav="openings">
         <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -139,77 +129,6 @@
         <svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
       </button>
     </div>
-  </section>
-
-  <!-- COOKED PUZZLES -->
-  <section id="cooked" class="panel" role="tabpanel" aria-label="Cooked puzzles" hidden>
-    <div class="stat-strip" aria-label="Puzzle progress">
-      <div class="stat-cell">
-        <span class="stat-val" id="statScore">0</span>
-        <span class="stat-lbl">Solved</span>
-      </div>
-      <div class="stat-cell">
-        <span class="stat-val" id="statStreak">0</span>
-        <span class="stat-lbl" id="statStreakLbl">Streak</span>
-      </div>
-      <div class="stat-cell">
-        <span class="stat-val" id="statAgain">0</span>
-        <span class="stat-lbl">Missed</span>
-      </div>
-    </div>
-
-    <div class="split-layout">
-      <div class="split-board">
-        <div class="board-status">
-          <div class="turn-line" id="p1Turn">
-            <span class="turn-dot" id="p1TurnDot"></span>
-            <span id="p1TurnText">White to move</span>
-          </div>
-          <div class="status-right">
-            <span class="tag" id="p1Mode">Defense</span>
-            <span class="muted-meta" id="p1PosMeta">1 / 5</span>
-            <button type="button" class="mini-icon-btn" id="p1FlipBtn" aria-label="Flip puzzle board" title="Flip board">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div class="board-wrap">
-          <div class="board" id="b1"></div>
-          <svg class="board-arrows" id="a1" viewBox="0 0 800 800" aria-hidden="true"></svg>
-        </div>
-
-        <div class="cap-bar" id="p1CapBar" aria-label="Captured pieces and material" hidden></div>
-      </div>
-
-      <div class="split-side">
-        <p class="task-line" id="task"></p>
-
-        <div class="coach-msg" id="m1Box">
-          <p class="msg" id="m1" aria-live="polite"></p>
-        </div>
-
-        <div class="action-dock">
-          <button type="button" class="btn btn-secondary" id="hint">Hint</button>
-          <button type="button" class="btn btn-secondary" id="retry">Retry</button>
-          <button type="button" class="btn btn-primary" id="next">Next</button>
-        </div>
-
-        <div class="section-label">
-          <span>All Puzzles</span>
-          <span class="muted-meta" id="puzzleBestMeta">Best 0</span>
-        </div>
-        <div class="filter-bar" id="puzzleFilterBar" role="group" aria-label="Filter puzzles">
-          <button type="button" class="filter-chip" data-pfilter="all" aria-pressed="true">All</button>
-          <button type="button" class="filter-chip" data-pfilter="mate" aria-pressed="false">Mate</button>
-          <button type="button" class="filter-chip" data-pfilter="safe" aria-pressed="false">Defense</button>
-        </div>
-        <div id="puzzleList" class="grouped-list"></div>
-      </div>
-    </div>
-    <p id="score" class="sr-only"></p>
   </section>
 
   <!-- OPENINGS -->
@@ -420,8 +339,8 @@
           <span class="stat-lbl">Rapid</span>
         </div>
         <div class="stat-cell">
-          <span class="stat-val" id="wrappedKpiStreak">0</span>
-          <span class="stat-lbl">Streak</span>
+          <span class="stat-val" id="wrappedKpiBlitz">561</span>
+          <span class="stat-lbl">Blitz</span>
         </div>
       </div>
 

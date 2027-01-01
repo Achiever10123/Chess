@@ -457,7 +457,7 @@ class CookedChessBridge(
     companion object {
         private const val TAG = "CookedChessBridge"
         const val JS_INTERFACE_NAME = "CookedChessBridge"
-        private val ALLOWED_TABS = setOf("cooked", "openings", "roast", "twin", "wrapped", "set")
+        private val ALLOWED_TABS = setOf("openings", "roast", "twin", "wrapped", "set")
         private val ALLOWED_HAPTICS = setOf("select", "move", "capture", "check", "solve", "error", "end")
         private val REQ_ID_REGEX = Regex("^ai_[0-9]{1,9}$")
     }

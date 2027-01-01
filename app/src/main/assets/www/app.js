@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const bridge=typeof window!=='undefined'&&window.CookedChessBridge?window.CookedChessBridge:null;
-const STORE_KEYS=['opts','lab','games'];
+const STORE_KEYS=['opts','games'];
 const DEFAULT_UPDATE_REPO='Achiever10123/Chess';
 
 function hydrateStore(key){
@@ -23,7 +23,7 @@ function saveStore(key,value){
 
 const ICONS={
   home:'<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>',
-  cooked:'<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.9 1.9 3.6-3.8"/>',
+  shield:'<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.9 1.9 3.6-3.8"/>',
   openings:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   roast:'<path d="M4 20h16"/><rect x="5.5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15.5" y="10" width="3" height="8" rx="1"/>',
   twin:'<path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/><path d="M11 19l-6-6"/>',
@@ -36,19 +36,18 @@ const ICONS={
   soundOff:'<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/>'
 };
 
-const ALL_PANELS=['home','cooked','openings','roast','twin','wrapped','set'];
+const ALL_PANELS=['home','openings','roast','twin','wrapped','set'];
 const PANEL_TITLES={
-  cooked:'Puzzles',
   openings:'Openings',
   roast:'Roast My Game',
   twin:'Evil Twin',
   wrapped:'Wrapped Stats',
   set:'Settings'
 };
-const tabs={home:'Home',cooked:'Puzzles',openings:'Openings',twin:'Twin',wrapped:'Stats'};
-const tabIcons={home:ICONS.home,cooked:ICONS.cooked,openings:ICONS.openings,twin:ICONS.twin,wrapped:ICONS.wrapped};
+const tabs={home:'Home',openings:'Openings',twin:'Twin',wrapped:'Stats'};
+const tabIcons={home:ICONS.home,openings:ICONS.openings,twin:ICONS.twin,wrapped:ICONS.wrapped};
 let activeTab='home';
-let cookedReady=false,twinReady=false,wrappedReady=false,settingsBuilt=false;
+let twinReady=false,wrappedReady=false,settingsBuilt=false;
 const navButtons={};
 
 function updateHeaderForTab(k){
@@ -71,7 +70,6 @@ function switchTab(k){
     navButtons[j].setAttribute('aria-selected',String(j===k));
   }
   updateHeaderForTab(k);
-  if(k==='cooked'&&!cookedReady){cookedReady=true;load()}
   if(k==='twin'){if(!twinReady){twinReady=true;$('new').onclick()}else startTwinClockIfActive()}else stopTwinClock();
   if(k==='openings')window.OpeningsLab?.onTabActivated?.();
   if(k==='home')updateHomeSummaries();
@@ -99,8 +97,8 @@ $('headerBackBtn').onclick=()=>{
   switchTab('home');
 };
 $('headerSettingsBtn').onclick=()=>switchTab('set');
-$('homeStartBtn').onclick=()=>switchTab('cooked');
-$('homeSeeAllBtn').onclick=()=>switchTab('cooked');
+$('homeStartBtn').onclick=()=>switchTab('twin');
+$('homeSeeAllBtn').onclick=()=>switchTab('openings');
 $('wrappedRoastJump').onclick=()=>switchTab('roast');
 document.querySelectorAll('.list-row[data-nav]').forEach(btn=>{
   btn.onclick=()=>switchTab(btn.dataset.nav);
@@ -980,213 +978,19 @@ function setMsgTone(boxId,tone){
   if(tone)el.classList.add(tone);
 }
 
-// Puzzles (Cooked)
-const P=[
-  ['Dec 30','Stop the mate','Black to move \u00b7 Defense','e4 e5 Bc4 Bc5 Qf3 Nf6 Nc3 b6 Nd5 Nxd5 Bxd5','safe'],
-  ['Dec 13','Avoid the trap','White to move \u00b7 Defense','c4 e5 e4 Bc5 d3 d6 h4 h6 g4 Qf6','safe'],
-  ['Dec 17','Guard f7','Black to move \u00b7 Defense','e4 g6 Bc4 b5 Bb3 Ba6 Qf3','safe'],
-  ['Dec 24','Mate in 1','Black to move \u00b7 Finish','e4 d6 Nc3 e5 Nf3 Bg4 Bc4 c5 O-O Nf6 d3 Be7 h3 Bh5 g4 Nxg4 hxg4 Bxg4 Nb5 O-O Bd5 Qd7 Qd2 Bxf3 Bc4 Qg4+ Kh2','mate'],
-  ['Dec 19','Finish it','Black to move \u00b7 Mate in 1','d4 f5 Nf3 c6 Nc3 d6 Bg5 c5 dxc5 g6 Nd5 Nf6 Nf4 h5 Nxg6 Ne4 Nd4 Nxg5 Nf3 Bh6 Nxh8 Ne4 cxd6 Qa5+ Nd2 Nxd2 Qxd2','mate']
-];
-let s={score:0,streak:0,bestStreak:0,again:0,solved:{}},i=0,g;
-try{
-  const savedLab=JSON.parse(localStorage.getItem('lab'));
-  if(savedLab&&typeof savedLab==='object'){
-    s={...s,...savedLab};
-    if(!s.solved||typeof s.solved!=='object'||Array.isArray(s.solved))s.solved={};
-    s.bestStreak=Math.max(Number(s.bestStreak)||0,Number(s.streak)||0);
-  }
-}catch(e){}
 const mateIn1=x=>x.moves().some(m=>m.includes('#'));
-const puzzleGameCache=[];
-let puzzleListThemeKey='',puzzleFilter='all',puzzleListFilterKey='';
-const SOLVED_CHECK_SVG='<svg class="solved-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Solved"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function updateHomeSummaries(){
   const ls=$('homeLaunchSub');
-  if(ls)ls.textContent=`${s.score} solved \u00b7 ${s.streak} streak \u00b7 Best ${s.bestStreak}`;
-  const ps=$('homePuzzleSub');
-  if(ps)ps.textContent=s.score>0?`${s.score} solved \u00b7 Best streak ${s.bestStreak}`:'Stop mates and find checkmates';
+  if(ls){
+    const tc=Number(o.timeControl)||0;
+    const tcLabel=tc>0?`${tc/60}+0`:'Untimed';
+    ls.textContent=`${o.level} \u00b7 ${tcLabel}`;
+  }
   const count=Object.keys(db.games||{}).length;
   const ss=$('homeStatsSub');
   if(ss)ss.textContent=count>0?`${count} saved games`:'Ratings and daily breakdown';
 }
-
-function stats(){
-  s.bestStreak=Math.max(Number(s.bestStreak)||0,Number(s.streak)||0);
-  $('statScore').textContent=String(s.score);
-  $('statStreak').textContent=String(s.streak);
-  $('statAgain').textContent=String(s.again);
-  if($('puzzleBestMeta'))$('puzzleBestMeta').textContent=`Best ${s.bestStreak}`;
-  $('score').textContent=`Score ${s.score}. Streak ${s.streak}. Best ${s.bestStreak}. Missed: ${s.again}.`;
-  if($('wrappedKpiStreak'))$('wrappedKpiStreak').textContent=String(s.streak);
-  saveStore('lab',s);
-  updateHomeSummaries();
-}
-
-function renderPuzzleList(){
-  const host=$('puzzleList');
-  if(!host)return;
-  const tk=getThemeKey();
-  const solvedSig=Object.keys(s.solved||{}).sort().join(',');
-  const cacheKey=`${tk}|${puzzleFilter}|${solvedSig}`;
-  if(puzzleListThemeKey===cacheKey&&puzzleListFilterKey===puzzleFilter){
-    Array.from(host.children).forEach(el=>{
-      el.classList.toggle('is-current',Number(el.dataset.pidx)===i);
-    });
-    return;
-  }
-  puzzleListThemeKey=cacheKey;
-  puzzleListFilterKey=puzzleFilter;
-  const frag=document.createDocumentFragment();
-  P.forEach((item,idx)=>{
-    const [date,title,sub,mv,mode]=item;
-    if(puzzleFilter!=='all'&&mode!==puzzleFilter)return;
-    if(!puzzleGameCache[idx]){
-      const temp=new Chess();
-      mv.split(' ').forEach(m=>temp.move(m));
-      puzzleGameCache[idx]=temp;
-    }
-    const card=document.createElement('button');
-    card.type='button';
-    card.dataset.pidx=String(idx);
-    card.className='list-row'+(idx===i?' is-current':'');
-    const thumb=document.createElement('div');
-    thumb.className='mini-board-thumb';
-    thumb.setAttribute('aria-hidden','true');
-    thumb.innerHTML=renderMiniBoard(puzzleGameCache[idx],puzzleGameCache[idx].turn()==='b');
-    const body=document.createElement('span');
-    body.className='row-body';
-    const t=document.createElement('span');
-    t.className='row-title';
-    t.textContent=`${title} \u00b7 ${date}`;
-    const st=document.createElement('span');
-    st.className='row-sub';
-    st.textContent=sub;
-    body.append(t,st);
-    const right=document.createElement('span');
-    right.className='status-right';
-    if(s.solved&&s.solved[date+'|'+title]){
-      const chkWrap=document.createElement('span');
-      chkWrap.innerHTML=SOLVED_CHECK_SVG;
-      right.append(chkWrap.firstChild);
-    }
-    const badge=document.createElement('span');
-    badge.className='tag'+(mode==='mate'?' is-gold':'');
-    badge.textContent=mode==='mate'?'Mate':'Save';
-    right.append(badge);
-    card.append(thumb,body,right);
-    card.onclick=()=>{playTick();i=idx;load();window.scrollTo(0,0)};
-    frag.append(card);
-  });
-  host.textContent='';
-  host.append(frag);
-}
-
-const pFilterBar=$('puzzleFilterBar');
-if(pFilterBar){
-  pFilterBar.querySelectorAll('button[data-pfilter]').forEach(btn=>{
-    btn.onclick=()=>{
-      puzzleFilter=btn.dataset.pfilter||'all';
-      pFilterBar.querySelectorAll('button[data-pfilter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
-      playTick();
-      renderPuzzleList();
-    };
-  });
-}
-
-let puzzleArrows=[],puzzleFlip=false,puzzleDone=false,puzzlePlay=null;
-function updatePuzzleHeader(mode){
-  const isBlack=g.turn()==='b';
-  $('p1TurnDot').classList.toggle('is-black',isBlack);
-  $('p1TurnText').textContent=(isBlack?'Black':'White')+' to move';
-  $('p1PosMeta').textContent=`${i+1} / ${P.length}`;
-  const badge=$('p1Mode');
-  badge.textContent=mode==='mate'?'Mate in 1':'Defense';
-  badge.className='tag'+(mode==='mate'?' is-gold':'');
-  renderCapturedBar($('p1CapBar'),g,puzzleFlip?'b':'w');
-}
-
-function load(){
-  const [date,title,sub,mv,mode]=P[i];
-  g=new Chess();
-  mv.split(' ').forEach(m=>g.move(m));
-  puzzleArrows=[];
-  puzzleFlip=g.turn()==='b';
-  puzzleDone=false;
-  $('task').textContent=`${date} \u00b7 ${title}. ${sub}`;
-  $('m1').textContent='Tap or drag a piece to its target square.';
-  setMsgTone('m1Box','');
-  updatePuzzleHeader(mode);
-  const executePuzzleMove=(from,to,promo)=>{
-    if(puzzleDone)return;
-    puzzleDone=true;
-    const mvObj=g.move({from,to,promotion:promo||'q'}),san=mvObj.san;
-    sound(mvObj,g);
-    const ok=mode==='mate'?g.in_checkmate():!mateIn1(g);
-    puzzleArrows=[];
-    if(ok){
-      s.score++;s.streak++;
-      s.bestStreak=Math.max(Number(s.bestStreak)||0,s.streak);
-      if(!s.solved||typeof s.solved!=='object')s.solved={};
-      s.solved[date+'|'+title]=true;
-      setTimeout(()=>{
-        playCueSound(mode==='mate'&&g.in_checkmate()?'victory':'confirm');
-        haptic('solve');
-      },110);
-    }else{
-      s.streak=0;s.again++;
-      setTimeout(()=>{
-        playCueSound('error');
-        haptic('error');
-      },110);
-      if(mode==='safe'){
-        const oppMate=g.moves({verbose:true}).find(m=>m.san.includes('#'));
-        if(oppMate)puzzleArrows=[{from:oppMate.from,to:oppMate.to,color:'#e5604d',opacity:0.95}];
-      }else{
-        g.undo();
-        const kill=g.moves({verbose:true}).find(m=>m.san.includes('#'));
-        if(kill)puzzleArrows=[{from:kill.from,to:kill.to,color:'#26c26f',opacity:0.95}];
-        g.move({from,to,promotion:promo||'q'});
-      }
-    }
-    setMsgTone('m1Box',ok?'is-ok':'is-bad');
-    $('m1').textContent=ok?(mode==='mate'?`${san}. Checkmate.`:`${san} stops mate in one.`):(mode==='mate'?`${san} is not mate.`:`${san} allows mate in one.`);
-    updatePuzzleHeader(mode);
-    draw($('b1'),g,puzzleFlip,puzzlePlay,null,mvObj,puzzleArrows);
-    stats();
-    renderPuzzleList();
-  };
-  puzzlePlay=(from,to)=>{
-    if(puzzleDone)return;
-    if(isPromotionMove(g,from,to)){
-      promptPromotion(g.turn(),code=>executePuzzleMove(from,to,code));
-      return;
-    }
-    executePuzzleMove(from,to,'q');
-  };
-  draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
-  renderPuzzleList();
-}
-if($('p1FlipBtn'))$('p1FlipBtn').onclick=()=>{
-  if(!g)return;
-  playTick();
-  puzzleFlip=!puzzleFlip;
-  updatePuzzleHeader(P[i][4]);
-  draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
-};
-$('hint').onclick=()=>{
-  if(!g||puzzleDone)return;
-  const best=findSuggestedMove(g,P[i][4]);
-  if(!best)return;
-  playTick();
-  puzzleArrows=[{from:best.from,to:best.to,color:'#26c26f',opacity:0.95}];
-  setMsgTone('m1Box','is-hint');
-  $('m1').textContent=`Hint: ${best.from} to ${best.to}`;
-  draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
-};
-$('retry').onclick=()=>{playTick();load()};
-$('next').onclick=()=>{playTick();i=(i+1)%P.length;load()};
 
 // Evil Twin bot + countdown time controls + move replay + send to Roast
 let t,timer,twinArrows=[],twinClockTimer=null,twinElapsedSec=0,twinFlip=false;
@@ -1559,8 +1363,7 @@ const HIGHLIGHTS=[
   {title:'Rapid',val:'481',sub:'7 wins, 11 losses',icon:ICONS.clock},
   {title:'Blitz',val:'561',sub:'4 wins, 7 losses',icon:ICONS.bolt},
   {title:'Bullet',val:'130',sub:'8W 23L 2D',icon:ICONS.alert},
-  {title:'Best puzzle',val:'1229',sub:'Peak puzzle rating',icon:ICONS.wrapped},
-  {title:'Best finish',val:'Qg2#',sub:'Dec 24, 10 min game',icon:ICONS.cooked},
+  {title:'Best finish',val:'Qg2#',sub:'Dec 24, 10 min game',icon:ICONS.shield},
   {title:'Worst loss',val:'6 moves',sub:'Dec 13, mated by Qxf2',icon:ICONS.alert},
   {title:'Next target',val:'700 Rapid',sub:'By end of March',icon:ICONS.target,wide:true}
 ];
@@ -1592,7 +1395,8 @@ function updateWrappedOverview(){
   $('wrappedKpiGames').textContent=String(allCount);
   const rapid=db.stats?.chess_rapid?.last?.rating;
   $('wrappedKpiRapid').textContent=rapid?String(rapid):'481';
-  $('wrappedKpiStreak').textContent=String(s.streak||0);
+  const blitz=db.stats?.chess_blitz?.last?.rating;
+  if($('wrappedKpiBlitz'))$('wrappedKpiBlitz').textContent=blitz?String(blitz):'561';
   $('wrappedYearTitle').textContent=`Rating Progress (${new Date().getFullYear()})`;
 }
 
@@ -1780,7 +1584,6 @@ $('backup').onclick=()=>{
 // Settings (lazy-built on first open)
 const redraw=()=>{
   miniSvgCache.clear();
-  if(cookedReady)load();
   if(twinReady)twinDraw();
   if(wrappedReady)show();
   window.OpeningsLab?.onTabActivated?.();
@@ -2330,7 +2133,7 @@ document.addEventListener('keydown',e=>{
 });
 
 // Instant first paint: initialize lightweight home counters only, defer heavy tabs & network calls
-stats();
+updateHomeSummaries();
 updateHeaderForTab('home');
 window.OpeningsLab?.init({$,draw,sound,renderMiniBoard,getThemeKey,playTick});
 
