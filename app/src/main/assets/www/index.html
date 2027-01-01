@@ -150,7 +150,7 @@
       </div>
       <div class="stat-cell">
         <span class="stat-val" id="statStreak">0</span>
-        <span class="stat-lbl">Streak</span>
+        <span class="stat-lbl" id="statStreakLbl">Streak</span>
       </div>
       <div class="stat-cell">
         <span class="stat-val" id="statAgain">0</span>
@@ -158,38 +158,57 @@
       </div>
     </div>
 
-    <div class="board-status">
-      <div class="turn-line" id="p1Turn">
-        <span class="turn-dot" id="p1TurnDot"></span>
-        <span id="p1TurnText">White to move</span>
+    <div class="split-layout">
+      <div class="split-board">
+        <div class="board-status">
+          <div class="turn-line" id="p1Turn">
+            <span class="turn-dot" id="p1TurnDot"></span>
+            <span id="p1TurnText">White to move</span>
+          </div>
+          <div class="status-right">
+            <span class="tag" id="p1Mode">Defense</span>
+            <span class="muted-meta" id="p1PosMeta">1 / 5</span>
+            <button type="button" class="mini-icon-btn" id="p1FlipBtn" aria-label="Flip puzzle board" title="Flip board">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="board-wrap">
+          <div class="board" id="b1"></div>
+          <svg class="board-arrows" id="a1" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        </div>
+
+        <div class="cap-bar" id="p1CapBar" aria-label="Captured pieces and material" hidden></div>
       </div>
-      <div class="status-right">
-        <span class="tag" id="p1Mode">Defense</span>
-        <span class="muted-meta" id="p1PosMeta">1 / 5</span>
+
+      <div class="split-side">
+        <p class="task-line" id="task"></p>
+
+        <div class="coach-msg" id="m1Box">
+          <p class="msg" id="m1" aria-live="polite"></p>
+        </div>
+
+        <div class="action-dock">
+          <button type="button" class="btn btn-secondary" id="hint">Hint</button>
+          <button type="button" class="btn btn-secondary" id="retry">Retry</button>
+          <button type="button" class="btn btn-primary" id="next">Next</button>
+        </div>
+
+        <div class="section-label">
+          <span>All Puzzles</span>
+          <span class="muted-meta" id="puzzleBestMeta">Best 0</span>
+        </div>
+        <div class="filter-bar" id="puzzleFilterBar" role="group" aria-label="Filter puzzles">
+          <button type="button" class="filter-chip" data-pfilter="all" aria-pressed="true">All</button>
+          <button type="button" class="filter-chip" data-pfilter="mate" aria-pressed="false">Mate</button>
+          <button type="button" class="filter-chip" data-pfilter="safe" aria-pressed="false">Defense</button>
+        </div>
+        <div id="puzzleList" class="grouped-list"></div>
       </div>
     </div>
-
-    <div class="board-wrap">
-      <div class="board" id="b1"></div>
-      <svg class="board-arrows" id="a1" viewBox="0 0 800 800" aria-hidden="true"></svg>
-    </div>
-
-    <div class="cap-bar" id="p1CapBar" aria-label="Captured pieces and material" hidden></div>
-
-    <p class="task-line" id="task"></p>
-
-    <div class="coach-msg" id="m1Box">
-      <p class="msg" id="m1" aria-live="polite"></p>
-    </div>
-
-    <div class="action-dock">
-      <button type="button" class="btn btn-secondary" id="hint">Hint</button>
-      <button type="button" class="btn btn-secondary" id="retry">Retry</button>
-      <button type="button" class="btn btn-primary" id="next">Next</button>
-    </div>
-
-    <div class="section-label"><span>All Puzzles</span></div>
-    <div id="puzzleList" class="grouped-list"></div>
     <p id="score" class="sr-only"></p>
   </section>
 
@@ -230,7 +249,14 @@
           <span class="turn-dot" id="opTurnDot"></span>
           <span id="opTurnText">White to move</span>
         </div>
-        <span class="muted-meta" id="opPlyMeta">Move 0 / 8</span>
+        <div class="status-right">
+          <span class="muted-meta" id="opPlyMeta">Move 0 / 8</span>
+          <button type="button" class="mini-icon-btn" id="opHeaderFlipBtn" aria-label="Flip opening board" title="Flip board">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="board-wrap">
@@ -293,37 +319,72 @@
 
   <!-- EVIL TWIN -->
   <section id="twin" class="panel" role="tabpanel" aria-label="Evil twin" hidden>
-    <div class="opponent-bar">
-      <div class="opp-left">
-        <span class="opp-name">Evil Twin</span>
-        <span class="tag" id="twinLevelBadge">Normal</span>
+    <div class="segmented is-quad" id="twinTimeBar" role="tablist" aria-label="Time control">
+      <button type="button" data-tc="0" role="tab" aria-selected="true">Untimed</button>
+      <button type="button" data-tc="180" role="tab" aria-selected="false">3+0</button>
+      <button type="button" data-tc="300" role="tab" aria-selected="false">5+0</button>
+      <button type="button" data-tc="600" role="tab" aria-selected="false">10+0</button>
+    </div>
+
+    <div class="split-layout">
+      <div class="split-board">
+        <div class="opponent-bar">
+          <div class="opp-left">
+            <span class="opp-name">Evil Twin</span>
+            <span class="tag" id="twinLevelBadge">Normal</span>
+          </div>
+          <div class="opp-right">
+            <span class="turn-line">
+              <span class="turn-dot" id="twinTurnDot"></span>
+              <span id="twinTurnText">Your move</span>
+            </span>
+            <span class="opp-clock" id="twinClock">00:00</span>
+            <span class="muted-meta" id="twinMoveCount">M1</span>
+            <button type="button" class="mini-icon-btn" id="twinFlipBtn" aria-label="Flip board" title="Flip board">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="board-wrap">
+          <div class="board" id="b2"></div>
+          <svg class="board-arrows" id="a2" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        </div>
+
+        <div class="cap-bar" id="twinCapBar" aria-label="Captured pieces and material" hidden></div>
       </div>
-      <div class="opp-right">
-        <span class="turn-line">
-          <span class="turn-dot" id="twinTurnDot"></span>
-          <span id="twinTurnText">Your move</span>
-        </span>
-        <span class="opp-clock" id="twinClock">00:00</span>
-        <span class="muted-meta" id="twinMoveCount">Move 1</span>
+
+      <div class="split-side">
+        <div class="coach-msg" id="m3Box">
+          <p class="msg" id="m3" aria-live="polite"></p>
+        </div>
+
+        <div class="replay-bar" id="twinReplayBar" aria-label="Move replay">
+          <button type="button" class="mini-icon-btn" id="twinPrevBtn" aria-label="Previous move" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <div class="replay-moves" id="twinMoveStrip"></div>
+          <button type="button" class="mini-icon-btn" id="twinNextBtn" aria-label="Next move" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <div class="action-dock is-quad">
+          <button type="button" class="btn btn-secondary" id="new">New</button>
+          <button type="button" class="btn btn-secondary" id="undo">Undo</button>
+          <button type="button" class="btn btn-primary" id="suggest">Suggest</button>
+          <button type="button" class="btn btn-secondary" id="coach">Coach</button>
+        </div>
+
+        <button type="button" class="btn btn-secondary btn-full roast-send-btn" id="twinRoastBtn" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 20h16"/><rect x="5.5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15.5" y="10" width="3" height="8" rx="1"/>
+          </svg>
+          <span>Send to Roast</span>
+        </button>
       </div>
-    </div>
-
-    <div class="board-wrap">
-      <div class="board" id="b2"></div>
-      <svg class="board-arrows" id="a2" viewBox="0 0 800 800" aria-hidden="true"></svg>
-    </div>
-
-    <div class="cap-bar" id="twinCapBar" aria-label="Captured pieces and material" hidden></div>
-
-    <div class="coach-msg" id="m3Box">
-      <p class="msg" id="m3" aria-live="polite"></p>
-    </div>
-
-    <div class="action-dock is-quad">
-      <button type="button" class="btn btn-secondary" id="new">New</button>
-      <button type="button" class="btn btn-secondary" id="undo">Undo</button>
-      <button type="button" class="btn btn-primary" id="suggest">Suggest</button>
-      <button type="button" class="btn btn-secondary" id="coach">Coach</button>
     </div>
   </section>
 

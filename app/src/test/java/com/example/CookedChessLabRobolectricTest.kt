@@ -433,6 +433,41 @@ class CookedChessLabRobolectricTest {
         assertTrue(css.contains(".cap-bar"))
         assertTrue(css.contains(".piece-browser"))
         assertTrue(css.contains(".promo-grid"))
+
+        // Verify time controls, move replay, send-to-Roast, flip buttons, puzzle filters/progress, tablet layout, and LowTime audio
+        assertTrue(html.contains("""id="p1FlipBtn""""))
+        assertTrue(html.contains("""id="opHeaderFlipBtn""""))
+        assertTrue(html.contains("""id="twinFlipBtn""""))
+        assertTrue(html.contains("""id="puzzleFilterBar""""))
+        assertTrue(html.contains("""id="puzzleBestMeta""""))
+        assertTrue(html.contains("""id="twinTimeBar""""))
+        assertTrue(html.contains("""id="twinReplayBar""""))
+        assertTrue(html.contains("""id="twinPrevBtn""""))
+        assertTrue(html.contains("""id="twinNextBtn""""))
+        assertTrue(html.contains("""id="twinMoveStrip""""))
+        assertTrue(html.contains("""id="twinRoastBtn""""))
+        assertTrue(appJs.contains("ALLOWED_TIME_CONTROLS"))
+        assertTrue(appJs.contains("safeTimeControl"))
+        assertTrue(appJs.contains("playTick"))
+        assertTrue(appJs.contains("SOLVED_CHECK_SVG"))
+        assertTrue(appJs.contains("renderTwinMoveStrip"))
+        assertTrue(appJs.contains("getDisplayedTwinGame"))
+        assertTrue(appJs.contains("twinLowWarned"))
+        assertTrue(appJs.contains("twinFlagged"))
+        assertTrue(appJs.contains("Twin ran out of time"))
+        assertTrue(appJs.contains("playTick});"))
+        assertTrue(openingsJs.contains("exploreFlip"))
+        assertTrue(openingsJs.contains("deps.playTick"))
+        assertTrue(css.contains(".split-layout"))
+        assertTrue(css.contains("@media (min-width: 760px)"))
+        assertTrue(css.contains(".replay-bar"))
+        assertTrue(css.contains(".mini-icon-btn"))
+        assertTrue(css.contains(".opp-clock.is-low"))
+        assertTrue(css.contains(".solved-check"))
+        for (pack in listOf("standard", "woodland")) {
+            val bytes = context.assets.open("www/assets/sounds/$pack/LowTime.mp3").use { it.readBytes() }
+            assertTrue("Empty $pack/LowTime.mp3", bytes.size > 500)
+        }
     }
 
     @Test

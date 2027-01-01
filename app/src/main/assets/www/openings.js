@@ -202,6 +202,7 @@
   let mode='explore'; // 'explore' | 'practice'
   let ply=0;
   let practiceFlip=false;
+  let exploreFlip=false;
   let autoTimer=null;
   let replyTimer=null;
   let mastered={};
@@ -476,7 +477,7 @@
       }
     };
 
-    const flip=mode==='practice'?practiceFlip:(op.side==='b');
+    const flip=mode==='practice'?practiceFlip:exploreFlip;
     deps.draw(deps.$('b3'),game,flip,onMove,null,animMove,arrows);
     updateMovePills();
 
@@ -547,6 +548,7 @@
     activeOpening=op;
     ply=0;
     practiceFlip=op.side==='b';
+    exploreFlip=op.side==='b';
     practiceArrows=[];
     practiceDone=false;
 
@@ -628,7 +630,7 @@
     deps.$('opModeExplore').onclick=()=>setMode('explore');
     deps.$('opModePractice').onclick=()=>setMode('practice');
 
-    deps.$('opStartBtn').onclick=()=>{stopTimers();ply=0;practiceArrows=[];renderBoardAndInfo(null)};
+    deps.$('opStartBtn').onclick=()=>{stopTimers();deps.playTick?.();ply=0;practiceArrows=[];renderBoardAndInfo(null)};
     deps.$('opPrevBtn').onclick=()=>{
       stopTimers();
       if(ply<=0)return;
@@ -645,12 +647,20 @@
       if(!activeOpening||mode!=='practice'||practiceDone)return;
       const expected=getBookMoveObj(activeOpening,ply);
       if(!expected)return;
+      deps.playTick?.();
       practiceArrows=[{from:expected.from,to:expected.to,color:'#3cc47c',opacity:0.95}];
       setOpMsg(`Hint: play ${expected.san} (${expected.from} to ${expected.to}).`,'is-hint');
       renderBoardAndInfo(null);
     };
-    deps.$('opFlipBtn').onclick=()=>{practiceFlip=!practiceFlip;renderBoardAndInfo(null)};
-    deps.$('opRestartBtn').onclick=()=>setMode('practice');
+    deps.$('opFlipBtn').onclick=()=>{deps.playTick?.();practiceFlip=!practiceFlip;renderBoardAndInfo(null)};
+    const opHeaderFlip=deps.$('opHeaderFlipBtn');
+    if(opHeaderFlip)opHeaderFlip.onclick=()=>{
+      deps.playTick?.();
+      if(mode==='practice')practiceFlip=!practiceFlip;
+      else exploreFlip=!exploreFlip;
+      renderBoardAndInfo(null);
+    };
+    deps.$('opRestartBtn').onclick=()=>{deps.playTick?.();setMode('practice')};
 
     catalogDirty=true;
   }

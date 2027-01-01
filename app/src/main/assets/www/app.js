@@ -236,12 +236,15 @@ const THEMES={
 const THEME_NAMES=[...Object.keys(THEMES),CUSTOM_THEME_KEY];
 const safeBoardTheme=name=>(name===CUSTOM_THEME_KEY||Object.prototype.hasOwnProperty.call(THEMES,name))?name:'Classic';
 
+const ALLOWED_TIME_CONTROLS=new Set(['0','180','300','600']);
+const safeTimeControl=v=>ALLOWED_TIME_CONTROLS.has(String(v))?String(v):'0';
+
 let o={
   theme:'Classic',customLight:DEFAULT_CUSTOM_LIGHT,customDark:DEFAULT_CUSTOM_DARK,
   pieceSet:'cburnett',
   coords:true,dots:true,last:true,check:true,arrows:true,anim:true,haptics:true,
   sound:true,soundPack:'woodland',volume:65,
-  side:'w',level:'Normal',flip:false,delay:400,user:'TheSilentAchiever'
+  side:'w',level:'Normal',flip:false,delay:400,timeControl:'0',user:'TheSilentAchiever'
 };
 try{o={...o,...JSON.parse(localStorage.getItem('opts'))}}catch(e){}
 o.theme=safeBoardTheme(o.theme);
@@ -249,6 +252,7 @@ o.customLight=safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT);
 o.customDark=safeHex(o.customDark,DEFAULT_CUSTOM_DARK);
 o.pieceSet=safePieceSet(o.pieceSet);
 o.soundPack=safeSoundPack(o.soundPack);
+o.timeControl=safeTimeControl(o.timeControl);
 
 function getBoardColors(){
   if(o.theme===CUSTOM_THEME_KEY){
@@ -369,7 +373,7 @@ function loadSoundBuffer(url){
 function preloadSoundPack(packId){
   const map=SOUND_MAP[safeSoundPack(packId)];
   if(!map)return;
-  ['move','capture','check','select'].forEach(k=>{if(map[k])loadSoundBuffer(map[k])});
+  ['move','capture','check','select','lowtime'].forEach(k=>{if(map[k])loadSoundBuffer(map[k])});
 }
 function playSample(kind,gainMul,force){
   const pack=safeSoundPack(o.soundPack);
@@ -416,7 +420,7 @@ function playCueSound(kind,force){
     const ctx=ensureAudio();
     if(!ctx)return;
     const t0=ctx.currentTime;
-    const notes=kind==='victory'?[392,523.25,659.25]:kind==='confirm'?[523.25,659.25]:kind==='defeat'?[293.66,220]:kind==='draw'?[392,392]:[220,174.61];
+    const notes=kind==='victory'?[392,523.25,659.25]:kind==='confirm'?[523.25,659.25]:kind==='defeat'?[293.66,220]:kind==='draw'?[392,392]:kind==='lowtime'?[880,660]:[220,174.61];
     notes.forEach((hz,idx)=>{
       const osc=ctx.createOscillator(),g=ctx.createGain(),at=t0+idx*0.075;
       osc.type=kind==='error'?'sawtooth':'sine';
@@ -426,6 +430,18 @@ function playCueSound(kind,force){
       g.gain.exponentialRampToValueAtTime(0.0001,at+0.24);
       osc.connect(g).connect(ctx.destination);osc.start(at);osc.stop(at+0.26);
     });
+  }catch(e){}
+}
+
+function playTick(){
+  haptic('select');
+  if(!o.sound)return;
+  const vol=volScale();
+  if(vol<=0.001)return;
+  try{
+    const ctx=ensureAudio();
+    if(!ctx)return;
+    woodHit(ctx,ctx.currentTime,{gain:vol*0.12,bodyHz:420,bodyEndHz:240,bodyDur:0.018,clickHz:2600,clickQ:3.0,clickGain:0.4,clickDur:0.01,thudGain:0});
   }catch(e){}
 }
 
@@ -972,27 +988,37 @@ const P=[
   ['Dec 24','Mate in 1','Black to move \u00b7 Finish','e4 d6 Nc3 e5 Nf3 Bg4 Bc4 c5 O-O Nf6 d3 Be7 h3 Bh5 g4 Nxg4 hxg4 Bxg4 Nb5 O-O Bd5 Qd7 Qd2 Bxf3 Bc4 Qg4+ Kh2','mate'],
   ['Dec 19','Finish it','Black to move \u00b7 Mate in 1','d4 f5 Nf3 c6 Nc3 d6 Bg5 c5 dxc5 g6 Nd5 Nf6 Nf4 h5 Nxg6 Ne4 Nd4 Nxg5 Nf3 Bh6 Nxh8 Ne4 cxd6 Qa5+ Nd2 Nxd2 Qxd2','mate']
 ];
-let s={score:0,streak:0,again:0},i=0,g;
-try{s=JSON.parse(localStorage.getItem('lab'))||s}catch(e){}
+let s={score:0,streak:0,bestStreak:0,again:0,solved:{}},i=0,g;
+try{
+  const savedLab=JSON.parse(localStorage.getItem('lab'));
+  if(savedLab&&typeof savedLab==='object'){
+    s={...s,...savedLab};
+    if(!s.solved||typeof s.solved!=='object'||Array.isArray(s.solved))s.solved={};
+    s.bestStreak=Math.max(Number(s.bestStreak)||0,Number(s.streak)||0);
+  }
+}catch(e){}
 const mateIn1=x=>x.moves().some(m=>m.includes('#'));
 const puzzleGameCache=[];
-let puzzleListThemeKey='';
+let puzzleListThemeKey='',puzzleFilter='all',puzzleListFilterKey='';
+const SOLVED_CHECK_SVG='<svg class="solved-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Solved"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
 function updateHomeSummaries(){
   const ls=$('homeLaunchSub');
-  if(ls)ls.textContent=`${s.score} solved \u00b7 ${s.streak} streak`;
+  if(ls)ls.textContent=`${s.score} solved \u00b7 ${s.streak} streak \u00b7 Best ${s.bestStreak}`;
   const ps=$('homePuzzleSub');
-  if(ps)ps.textContent=s.score>0?`${s.score} solved \u00b7 Streak ${s.streak}`:'Stop mates and find checkmates';
+  if(ps)ps.textContent=s.score>0?`${s.score} solved \u00b7 Best streak ${s.bestStreak}`:'Stop mates and find checkmates';
   const count=Object.keys(db.games||{}).length;
   const ss=$('homeStatsSub');
   if(ss)ss.textContent=count>0?`${count} saved games`:'Ratings and daily breakdown';
 }
 
 function stats(){
+  s.bestStreak=Math.max(Number(s.bestStreak)||0,Number(s.streak)||0);
   $('statScore').textContent=String(s.score);
   $('statStreak').textContent=String(s.streak);
   $('statAgain').textContent=String(s.again);
-  $('score').textContent=`Score ${s.score}. Streak ${s.streak}. Missed: ${s.again}.`;
+  if($('puzzleBestMeta'))$('puzzleBestMeta').textContent=`Best ${s.bestStreak}`;
+  $('score').textContent=`Score ${s.score}. Streak ${s.streak}. Best ${s.bestStreak}. Missed: ${s.again}.`;
   if($('wrappedKpiStreak'))$('wrappedKpiStreak').textContent=String(s.streak);
   saveStore('lab',s);
   updateHomeSummaries();
@@ -1002,14 +1028,20 @@ function renderPuzzleList(){
   const host=$('puzzleList');
   if(!host)return;
   const tk=getThemeKey();
-  if(puzzleListThemeKey===tk&&host.children.length===P.length){
-    Array.from(host.children).forEach((el,idx)=>el.classList.toggle('is-current',idx===i));
+  const solvedSig=Object.keys(s.solved||{}).sort().join(',');
+  const cacheKey=`${tk}|${puzzleFilter}|${solvedSig}`;
+  if(puzzleListThemeKey===cacheKey&&puzzleListFilterKey===puzzleFilter){
+    Array.from(host.children).forEach(el=>{
+      el.classList.toggle('is-current',Number(el.dataset.pidx)===i);
+    });
     return;
   }
-  puzzleListThemeKey=tk;
+  puzzleListThemeKey=cacheKey;
+  puzzleListFilterKey=puzzleFilter;
   const frag=document.createDocumentFragment();
   P.forEach((item,idx)=>{
     const [date,title,sub,mv,mode]=item;
+    if(puzzleFilter!=='all'&&mode!==puzzleFilter)return;
     if(!puzzleGameCache[idx]){
       const temp=new Chess();
       mv.split(' ').forEach(m=>temp.move(m));
@@ -1017,6 +1049,7 @@ function renderPuzzleList(){
     }
     const card=document.createElement('button');
     card.type='button';
+    card.dataset.pidx=String(idx);
     card.className='list-row'+(idx===i?' is-current':'');
     const thumb=document.createElement('div');
     thumb.className='mini-board-thumb';
@@ -1031,15 +1064,35 @@ function renderPuzzleList(){
     st.className='row-sub';
     st.textContent=sub;
     body.append(t,st);
+    const right=document.createElement('span');
+    right.className='status-right';
+    if(s.solved&&s.solved[date+'|'+title]){
+      const chkWrap=document.createElement('span');
+      chkWrap.innerHTML=SOLVED_CHECK_SVG;
+      right.append(chkWrap.firstChild);
+    }
     const badge=document.createElement('span');
     badge.className='tag'+(mode==='mate'?' is-gold':'');
     badge.textContent=mode==='mate'?'Mate':'Save';
-    card.append(thumb,body,badge);
-    card.onclick=()=>{i=idx;load();window.scrollTo(0,0)};
+    right.append(badge);
+    card.append(thumb,body,right);
+    card.onclick=()=>{playTick();i=idx;load();window.scrollTo(0,0)};
     frag.append(card);
   });
   host.textContent='';
   host.append(frag);
+}
+
+const pFilterBar=$('puzzleFilterBar');
+if(pFilterBar){
+  pFilterBar.querySelectorAll('button[data-pfilter]').forEach(btn=>{
+    btn.onclick=()=>{
+      puzzleFilter=btn.dataset.pfilter||'all';
+      pFilterBar.querySelectorAll('button[data-pfilter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+      playTick();
+      renderPuzzleList();
+    };
+  });
 }
 
 let puzzleArrows=[],puzzleFlip=false,puzzleDone=false,puzzlePlay=null;
@@ -1074,6 +1127,9 @@ function load(){
     puzzleArrows=[];
     if(ok){
       s.score++;s.streak++;
+      s.bestStreak=Math.max(Number(s.bestStreak)||0,s.streak);
+      if(!s.solved||typeof s.solved!=='object')s.solved={};
+      s.solved[date+'|'+title]=true;
       setTimeout(()=>{
         playCueSound(mode==='mate'&&g.in_checkmate()?'victory':'confirm');
         haptic('solve');
@@ -1099,6 +1155,7 @@ function load(){
     updatePuzzleHeader(mode);
     draw($('b1'),g,puzzleFlip,puzzlePlay,null,mvObj,puzzleArrows);
     stats();
+    renderPuzzleList();
   };
   puzzlePlay=(from,to)=>{
     if(puzzleDone)return;
@@ -1111,53 +1168,219 @@ function load(){
   draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
   renderPuzzleList();
 }
+if($('p1FlipBtn'))$('p1FlipBtn').onclick=()=>{
+  if(!g)return;
+  playTick();
+  puzzleFlip=!puzzleFlip;
+  updatePuzzleHeader(P[i][4]);
+  draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
+};
 $('hint').onclick=()=>{
   if(!g||puzzleDone)return;
   const best=findSuggestedMove(g,P[i][4]);
   if(!best)return;
+  playTick();
   puzzleArrows=[{from:best.from,to:best.to,color:'#26c26f',opacity:0.95}];
   setMsgTone('m1Box','is-hint');
   $('m1').textContent=`Hint: ${best.from} to ${best.to}`;
   draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
 };
-$('retry').onclick=load;
-$('next').onclick=()=>{i=(i+1)%P.length;load()};
+$('retry').onclick=()=>{playTick();load()};
+$('next').onclick=()=>{playTick();i=(i+1)%P.length;load()};
 
-// Evil Twin bot + elapsed clock
-let t,timer,twinArrows=[],twinClockTimer=null,twinElapsedSec=0;
+// Evil Twin bot + countdown time controls + move replay + send to Roast
+let t,timer,twinArrows=[],twinClockTimer=null,twinElapsedSec=0,twinFlip=false;
+let twinPlayerSec=0,twinBotSec=0,twinLowWarned=false,twinFlagged=false;
+let twinViewPly=null; // null = live game, number = viewing historical ply 0..history.length
+
 function formatClock(sec){
-  const m=Math.floor(sec/60);
-  return String(m).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');
+  const sSafe=Math.max(0,Math.floor(sec));
+  const m=Math.floor(sSafe/60);
+  return String(m).padStart(2,'0')+':'+String(sSafe%60).padStart(2,'0');
 }
+function updateTwinClockDisplay(){
+  const el=$('twinClock');
+  if(!el)return;
+  const tc=Number(o.timeControl)||0;
+  if(tc>0){
+    const showSec=t&&t.turn()===o.side?twinPlayerSec:twinBotSec;
+    el.textContent=formatClock(showSec);
+    el.classList.toggle('is-low',t&&t.turn()===o.side&&twinPlayerSec<=20&&!twinFlagged&&!t.game_over());
+  }else{
+    el.textContent=formatClock(twinElapsedSec);
+    el.classList.remove('is-low');
+  }
+}
+function syncTimeControlButtons(){
+  const bar=$('twinTimeBar');
+  if(!bar)return;
+  bar.querySelectorAll('button[data-tc]').forEach(btn=>{
+    btn.setAttribute('aria-selected',String(btn.dataset.tc===safeTimeControl(o.timeControl)));
+  });
+}
+const twinTimeBar=$('twinTimeBar');
+if(twinTimeBar){
+  twinTimeBar.querySelectorAll('button[data-tc]').forEach(btn=>{
+    btn.onclick=()=>{
+      o.timeControl=safeTimeControl(btn.dataset.tc);
+      saveStore('opts',o);
+      syncTimeControlButtons();
+      playTick();
+      if(twinReady)$('new').onclick();
+    };
+  });
+  syncTimeControlButtons();
+}
+
 function stopTwinClock(){if(twinClockTimer){clearInterval(twinClockTimer);twinClockTimer=null}}
 function startTwinClockIfActive(){
   stopTwinClock();
-  if(!t||t.game_over()||activeTab!=='twin')return;
+  if(!t||t.game_over()||twinFlagged||activeTab!=='twin')return;
   twinClockTimer=setInterval(()=>{
-    if(!t||t.game_over()||activeTab!=='twin'){stopTwinClock();return}
-    twinElapsedSec++;
-    $('twinClock').textContent=formatClock(twinElapsedSec);
+    if(!t||t.game_over()||twinFlagged||activeTab!=='twin'){stopTwinClock();return}
+    const tc=Number(o.timeControl)||0;
+    if(tc>0){
+      if(t.turn()===o.side){
+        twinPlayerSec=Math.max(0,twinPlayerSec-1);
+        if(twinPlayerSec<=20&&twinPlayerSec>0&&!twinLowWarned){
+          twinLowWarned=true;
+          playCueSound('lowtime');
+          haptic('check');
+        }
+        if(twinPlayerSec===0){
+          twinFlagged=true;
+          stopTwinClock();
+          setMsgTone('m3Box','is-bad');
+          $('m3').textContent='Time expired. The twin wins on time.';
+          updateTwinStatus();
+          playCueSound('defeat');
+          haptic('error');
+        }
+      }else{
+        twinBotSec=Math.max(0,twinBotSec-1);
+        if(twinBotSec===0){
+          twinFlagged=true;
+          stopTwinClock();
+          setMsgTone('m3Box','is-ok');
+          $('m3').textContent='Twin ran out of time. You win on time.';
+          updateTwinStatus();
+          playCueSound('victory');
+          haptic('solve');
+        }
+      }
+    }else{
+      twinElapsedSec++;
+    }
+    updateTwinClockDisplay();
   },1000);
 }
 
+function getDisplayedTwinGame(){
+  if(!t)return null;
+  if(twinViewPly===null)return t;
+  const hist=t.history();
+  const clamped=Math.max(0,Math.min(hist.length,twinViewPly));
+  const snap=new Chess();
+  for(let k=0;k<clamped;k++)snap.move(hist[k]);
+  return snap;
+}
+
+function renderTwinMoveStrip(){
+  const strip=$('twinMoveStrip'),prevBtn=$('twinPrevBtn'),nextBtn=$('twinNextBtn'),roastBtn=$('twinRoastBtn');
+  if(!strip||!t)return;
+  const hist=t.history();
+  const total=hist.length;
+  const curPly=twinViewPly===null?total:twinViewPly;
+  if(prevBtn)prevBtn.disabled=curPly<=0;
+  if(nextBtn)nextBtn.disabled=twinViewPly===null||curPly>=total;
+  if(roastBtn)roastBtn.disabled=total===0;
+
+  if(total===0){
+    strip.innerHTML='<span class="replay-empty">No moves yet</span>';
+    return;
+  }
+  const frag=document.createDocumentFragment();
+  hist.forEach((san,idx)=>{
+    if(idx%2===0){
+      const num=document.createElement('span');
+      num.className='replay-num';
+      num.textContent=(Math.floor(idx/2)+1)+'.';
+      frag.append(num);
+    }
+    const chip=document.createElement('button');
+    chip.type='button';
+    chip.className='replay-chip'+(idx+1===curPly?' is-active':'');
+    chip.textContent=san;
+    chip.onclick=()=>{
+      playTick();
+      twinViewPly=(idx+1===total)?null:idx+1;
+      twinDraw(null);
+    };
+    frag.append(chip);
+  });
+  strip.textContent='';
+  strip.append(frag);
+  const activeChip=strip.querySelector('.replay-chip.is-active');
+  if(activeChip&&typeof activeChip.scrollIntoView==='function'){
+    activeChip.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+}
+
+if($('twinPrevBtn'))$('twinPrevBtn').onclick=()=>{
+  if(!t)return;
+  const total=t.history().length;
+  const cur=twinViewPly===null?total:twinViewPly;
+  if(cur<=0)return;
+  playTick();
+  twinViewPly=cur-1;
+  twinDraw(null);
+};
+if($('twinNextBtn'))$('twinNextBtn').onclick=()=>{
+  if(!t||twinViewPly===null)return;
+  const total=t.history().length;
+  playTick();
+  twinViewPly=(twinViewPly+1>=total)?null:twinViewPly+1;
+  twinDraw(null);
+};
+if($('twinFlipBtn'))$('twinFlipBtn').onclick=()=>{
+  if(!t)return;
+  playTick();
+  twinFlip=!twinFlip;
+  twinDraw(null);
+};
+if($('twinRoastBtn'))$('twinRoastBtn').onclick=()=>{
+  if(!t||!t.history().length)return;
+  playTick();
+  $('pgn').value=t.pgn();
+  $('roastChecklist').hidden=true;
+  $('m2').textContent='Game loaded. Tap Analyze Game to roast it.';
+  switchTab('roast');
+};
+
 function updateTwinStatus(){
   if(!t)return;
-  const isBlack=t.turn()==='b';
+  const viewGame=getDisplayedTwinGame();
+  const isBlack=viewGame.turn()==='b';
   $('twinTurnDot').classList.toggle('is-black',isBlack);
   const yourTurn=t.turn()===o.side;
-  $('twinTurnText').textContent=t.game_over()?'Over':yourTurn?'Your move':'Thinking';
-  $('twinMoveCount').textContent='M'+(Math.floor(t.history().length/2)+1);
+  const isOver=t.game_over()||twinFlagged;
+  $('twinTurnText').textContent=twinViewPly!==null?'Replay':isOver?'Over':yourTurn?'Your move':'Thinking';
+  $('twinMoveCount').textContent='M'+(Math.floor(viewGame.history().length/2)+1);
   const lb=$('twinLevelBadge');
   lb.textContent=o.level;
   lb.className='tag'+(o.level==='Hard'?' is-hot':o.level==='Normal'?' is-gold':'');
-  renderCapturedBar($('twinCapBar'),t,o.side);
+  updateTwinClockDisplay();
+  renderCapturedBar($('twinCapBar'),viewGame,twinFlip?'b':'w');
+  renderTwinMoveStrip();
 }
 
 function twinDraw(animMove){
   if(!t)return;
+  const viewGame=getDisplayedTwinGame();
+  const viewingHistory=twinViewPly!==null;
   updateTwinStatus();
   const commitTwinMove=(from,to,promo)=>{
-    if(t.turn()!==o.side)return;
+    if(viewingHistory||twinFlagged||t.turn()!==o.side)return;
     const mv=t.move({from,to,promotion:promo||'q'});
     if(!mv)return;
     twinArrows=[];
@@ -1167,18 +1390,18 @@ function twinDraw(animMove){
     if(t.game_over()){end();return}
     wait();
   };
-  draw($('b2'),t,o.side==='b',(from,to)=>{
-    if(t.turn()!==o.side)return;
+  draw($('b2'),viewGame,twinFlip,(from,to)=>{
+    if(viewingHistory||twinFlagged||t.turn()!==o.side)return;
     if(isPromotionMove(t,from,to)){
       promptPromotion(t.turn(),code=>commitTwinMove(from,to,code));
       return;
     }
     commitTwinMove(from,to,'q');
-  },null,animMove,twinArrows);
+  },null,viewingHistory?null:animMove,viewingHistory?[]:twinArrows);
 }
-function wait(){clearTimeout(timer);timer=setTimeout(()=>{const mv=bot();twinDraw(mv)},+o.delay)}
+function wait(){clearTimeout(timer);timer=setTimeout(()=>{if(twinFlagged)return;const mv=bot();twinDraw(mv)},+o.delay)}
 function bot(){
-  if(t.game_over()){end();return null}
+  if(t.game_over()||twinFlagged){if(t.game_over())end();return null}
   const ms=t.moves({verbose:true}),any=a=>a[Math.random()*a.length|0];
   const safe=ms.filter(m=>{t.move(m);const bad=mateIn1(t);t.undo();return!bad});
   const best=safe.filter(m=>m.captured).sort((a,b)=>PIECE_VAL[b.captured]-PIECE_VAL[a.captured])[0];
@@ -1187,6 +1410,7 @@ function bot(){
   const pick=mate||(o.level==='Easy'?any(ms):o.level==='Hard'?best||any(safe.length?safe:ms):m);
   const played=t.move(pick);
   twinArrows=[];
+  twinViewPly=null;
   sound(played,t);
   $('m3').textContent='Twin played '+pick.san+'.';
   setMsgTone('m3Box','');
@@ -1195,6 +1419,7 @@ function bot(){
 }
 function end(){
   stopTwinClock();
+  twinViewPly=null;
   const lost=t.turn()===o.side;
   const isMate=t.in_checkmate();
   setMsgTone('m3Box',isMate?(lost?'is-bad':'is-ok'):'is-hint');
@@ -1210,20 +1435,43 @@ $('new').onclick=()=>{
   t=new Chess();
   twinReady=true;
   twinArrows=[];
+  twinViewPly=null;
+  twinFlip=o.side==='b';
   twinElapsedSec=0;
-  $('twinClock').textContent='00:00';
+  twinFlagged=false;
+  twinLowWarned=false;
+  const tc=Number(o.timeControl)||0;
+  twinPlayerSec=tc;
+  twinBotSec=tc;
+  updateTwinClockDisplay();
   setMsgTone('m3Box','');
   $('m3').textContent='Your move. Punish early wing pawns.';
   twinDraw();
   startTwinClockIfActive();
   if(o.side==='b')wait();
 };
-$('undo').onclick=()=>{clearTimeout(timer);if(!t||!t.history().length)return;twinArrows=[];t.undo();if(t.turn()!==o.side)t.undo();setMsgTone('m3Box','');$('m3').textContent='Move undone.';twinDraw();if(t.turn()!==o.side)wait()};
+$('undo').onclick=()=>{
+  clearTimeout(timer);
+  if(!t||!t.history().length)return;
+  playTick();
+  twinViewPly=null;
+  twinFlagged=false;
+  twinArrows=[];
+  t.undo();
+  if(t.turn()!==o.side)t.undo();
+  setMsgTone('m3Box','');
+  $('m3').textContent='Move undone.';
+  twinDraw();
+  startTwinClockIfActive();
+  if(t.turn()!==o.side)wait();
+};
 $('suggest').onclick=()=>{
-  if(!t||t.game_over()){$('m3').textContent='Start a new game first.';return}
+  if(!t||t.game_over()||twinFlagged){$('m3').textContent='Start a new game first.';return}
+  if(twinViewPly!==null){twinViewPly=null}
   if(t.turn()!==o.side){$('m3').textContent='Wait for the twin to move.';return}
   const best=findSuggestedMove(t,'safe');
   if(!best){$('m3').textContent='No legal moves found.';return}
+  playTick();
   twinArrows=[{from:best.from,to:best.to,color:'#26c26f',opacity:0.95}];
   setMsgTone('m3Box','is-hint');
   $('m3').textContent=`Suggested: ${best.san} (${best.from} to ${best.to}).`;
@@ -2084,7 +2332,7 @@ document.addEventListener('keydown',e=>{
 // Instant first paint: initialize lightweight home counters only, defer heavy tabs & network calls
 stats();
 updateHeaderForTab('home');
-window.OpeningsLab?.init({$,draw,sound,renderMiniBoard,getThemeKey});
+window.OpeningsLab?.init({$,draw,sound,renderMiniBoard,getThemeKey,playTick});
 
 setTimeout(()=>{
   preloadPieceSet(o.pieceSet);

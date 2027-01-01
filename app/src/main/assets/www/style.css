@@ -697,15 +697,99 @@ textarea:focus { outline: none; border-color: var(--accent); }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 6px 6px 6px 12px;
   margin-bottom: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  flex-wrap: wrap;
 }
-.opp-left, .opp-right { display: flex; align-items: center; gap: 8px; }
+.opp-left, .opp-right { display: flex; align-items: center; gap: 6px; }
 .opp-name { font-size: 14.5px; font-weight: 700; }
-.opp-clock { font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.opp-clock {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+.opp-clock.is-low {
+  color: var(--hot);
+  background: rgba(229, 96, 77, 0.16);
+  animation: lowTimePulse 1s ease-in-out infinite;
+}
+@keyframes lowTimePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.mini-icon-btn {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 140ms ease, color 140ms ease, transform 110ms ease;
+}
+.mini-icon-btn:active:not(:disabled) { background: var(--surface-2); color: var(--ink); transform: scale(0.92); }
+.mini-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.mini-icon-btn svg { width: 18px; height: 18px; }
+
+.replay-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.replay-moves {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px 2px;
+  scrollbar-width: none;
+}
+.replay-moves::-webkit-scrollbar { display: none; }
+.replay-empty { font-size: 12px; color: var(--ink-3); padding: 0 6px; white-space: nowrap; }
+.replay-num { font-size: 11px; color: var(--ink-3); margin-left: 3px; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.replay-chip {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 12px/1 ui-monospace, Menlo, monospace;
+  cursor: pointer;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.replay-chip.is-active { background: var(--accent); color: var(--accent-ink); }
+
+.roast-send-btn { margin-top: 8px; }
+.roast-send-btn:disabled { opacity: 0.45; cursor: default; }
+
+.solved-check {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  flex: 0 0 18px;
+}
 
 /* Segmented controls */
 .segmented {
@@ -719,6 +803,7 @@ textarea:focus { outline: none; border-color: var(--accent); }
   border: 1px solid var(--border);
 }
 .segmented.is-triple { grid-template-columns: repeat(3, 1fr); }
+.segmented.is-quad { grid-template-columns: repeat(4, 1fr); }
 .segmented button {
   min-height: 44px;
   border: 0;
@@ -1417,7 +1502,8 @@ nav button:active { opacity: 0.75; transform: scale(0.95); }
   .modal-card,
   .modal-backdrop.is-closing .modal-card,
   .piece-preview-strip.is-swapping .piece-preview-cell img,
-  .custom-color-row {
+  .custom-color-row,
+  .opp-clock.is-low {
     animation: none;
   }
   .btn,
@@ -1432,7 +1518,32 @@ nav button:active { opacity: 0.75; transform: scale(0.95); }
   .color-reset-btn,
   .piece-set-card,
   .icon-pill-btn,
-  .promo-btn {
+  .promo-btn,
+  .mini-icon-btn {
     transition: none;
+  }
+}
+
+/* Tablet and landscape side-by-side split layout */
+@media (min-width: 760px) {
+  main {
+    max-width: 960px;
+    padding: 8px 20px calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+  .split-layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 1.05fr) minmax(260px, 0.95fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .split-board {
+    position: sticky;
+    top: 8px;
+  }
+  .split-side .task-line {
+    margin-top: 2px;
+  }
+  .split-side .coach-msg {
+    margin-top: 0;
   }
 }
