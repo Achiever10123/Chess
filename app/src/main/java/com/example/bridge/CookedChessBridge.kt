@@ -238,10 +238,11 @@ class CookedChessBridge(
                         sendDownloadEvent(
                             JSONObject().apply {
                                 put("state", "downloading")
+                                put("buffering", progress.buffering)
                                 put("percent", progress.percent)
                                 put("downloadedBytes", progress.downloadedBytes)
                                 put("totalBytes", progress.totalBytes)
-                                put("message", "Downloading update...")
+                                put("message", if (progress.buffering) "Reconnecting..." else "Downloading update...")
                             }
                         )
                     }

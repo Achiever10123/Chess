@@ -472,6 +472,9 @@ class CookedChessLabRobolectricTest {
         assertTrue(css.contains(".replay-bar"))
         assertTrue(css.contains(".mini-icon-btn"))
         assertTrue(css.contains(".opp-clock.is-low"))
+        assertTrue(appJs.contains("is-buffering"))
+        assertTrue(appJs.contains("lastDlOpts"))
+        assertTrue(css.contains("dlBufferRoll"))
         for (pack in listOf("standard", "woodland")) {
             val bytes = context.assets.open("www/assets/sounds/$pack/LowTime.mp3").use { it.readBytes() }
             assertTrue("Empty $pack/LowTime.mp3", bytes.size > 500)
@@ -570,5 +573,78 @@ class CookedChessLabRobolectricTest {
 
         val blocked = okDownloader.downloadApk("https://evil.example.com/cooked.apk") {}
         assertTrue(blocked is ApkDownloadResult.Error && blocked.message.contains("security", ignoreCase = true))
+    }
+
+    @Test
+    fun `in-app apk downloader buffers, retries on bad network, and resumes via HTTP Range`() = runTest {
+        assertEquals(4L to 10L, InAppApkDownloader.parseContentRange("bytes 4-9/10"))
+        assertEquals(null, InAppApkDownloader.parseContentRange("bytes 10-9/10"))
+        assertEquals(null, InAppApkDownloader.parseContentRange("invalid"))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fullApk = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66)
+        val firstChunk = fullApk.copyOfRange(0, 4)
+        val restChunk = fullApk.copyOfRange(4, fullApk.size)
+        var attempt = 0
+        val seenRanges = mutableListOf<String?>()
+
+        val flakyClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                seenRanges.add(req.header("Range"))
+                attempt++
+                when (attempt) {
+                    1 -> {
+                        // First response sends partial bytes with full Content-Length (early EOF)
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .header("Content-Length", fullApk.size.toString())
+                            .body(firstChunk.toResponseBody("application/octet-stream".toMediaType()))
+                            .build()
+                    }
+                    2 -> {
+                        // Second attempt hits a hard network drop
+                        throw java.io.IOException("Simulated network drop")
+                    }
+                    else -> {
+                        // Third attempt resumes from byte 4 with 206 Partial Content
+                        assertEquals("bytes=4-", req.header("Range"))
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(206)
+                            .message("Partial Content")
+                            .header("Content-Range", "bytes 4-${fullApk.size - 1}/${fullApk.size}")
+                            .header("Content-Length", restChunk.size.toString())
+                            .body(restChunk.toResponseBody("application/octet-stream".toMediaType()))
+                            .build()
+                    }
+                }
+            }
+            .build()
+
+        val events = mutableListOf<com.example.data.ApkDownloadProgress>()
+        val downloader = InAppApkDownloader(
+            context = context,
+            httpClient = flakyClient,
+            retryDelayMs = { 0L }
+        )
+        val result = downloader.downloadApk(
+            rawUrl = "https://github.com/Achiever10123/Chess/releases/download/v1.3/cooked.apk",
+            expectedTotalBytes = fullApk.size.toLong()
+        ) { p -> events.add(p) }
+
+        assertTrue(result is ApkDownloadResult.Success)
+        val success = result as ApkDownloadResult.Success
+        assertEquals(fullApk.size.toLong(), success.bytesWritten)
+        assertTrue(success.apkFile.readBytes().contentEquals(fullApk))
+        assertEquals(3, attempt)
+        assertEquals(listOf(null, "bytes=4-", "bytes=4-"), seenRanges)
+        assertTrue(events.any { it.buffering && it.downloadedBytes == 4L })
+        assertEquals(100, events.last().percent)
+        assertFalse(events.last().buffering)
     }
 }

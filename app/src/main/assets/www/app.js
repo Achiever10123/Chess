@@ -1970,7 +1970,7 @@ function buildSettings(){
 }
 
 // Updates & in-app APK downloader
-let latestUpdate=null,autoShownVersion='',modalOpen=false,dlState='idle';
+let latestUpdate=null,autoShownVersion='',modalOpen=false,dlState='idle',lastDlOpts=null;
 
 let modalCloseTimer=null;
 function setModalOpen(open){
@@ -2009,12 +2009,15 @@ function updateDownloadUi(opts){
   const box=$('modalDownloadBox'),btn=$('modalDownloadBtn'),lbl=$('modalDownloadLabel');
   const fill=$('modalDlFill'),pctEl=$('modalDlPercent'),track=$('modalDlTrack');
   const hasApk=Boolean(latestUpdate?.apkUrl);
-  box.classList.remove('is-error');
+  const isBuffering=dlState==='downloading'&&Boolean(opts?.buffering);
+  box.classList.remove('is-error','is-buffering');
   btn.className='btn btn-primary btn-full';
 
   if(dlState==='downloading'){
     box.hidden=false;
-    const pct=Math.max(0,Math.min(100,Number(opts?.percent)||0));
+    if(isBuffering)box.classList.add('is-buffering');
+    const rawPct=Number(opts?.percent);
+    const pct=Number.isFinite(rawPct)?Math.max(0,Math.min(100,rawPct)):0;
     fill.style.width=pct+'%';
     pctEl.textContent=pct+'%';
     track.setAttribute('aria-valuenow',String(pct));
@@ -2040,15 +2043,16 @@ function showUpdateModal(){
   $('modalCurrentVer').textContent='v'+(latestUpdate.currentVersion||appVer);
   $('modalLatestVer').textContent=latestUpdate.version;
   if(dlState!=='downloading'&&dlState!=='completed'&&dlState!=='needs_permission')dlState='idle';
-  updateDownloadUi();
+  updateDownloadUi(dlState==='downloading'?lastDlOpts:undefined);
   setModalOpen(true);
 }
 
 window.__cookedDownloadProgress=(raw)=>{
   let data=typeof raw==='string'?(()=>{try{return JSON.parse(raw)}catch(e){return null}})():raw;
   if(!data)return;
-  if(data.state==='cancelled'){dlState='idle';updateDownloadUi();return}
+  if(data.state==='cancelled'){dlState='idle';lastDlOpts=null;updateDownloadUi();return}
   dlState=data.state||'idle';
+  lastDlOpts=dlState==='downloading'?data:null;
   updateDownloadUi(data);
 };
 window.__cookedInstallPermChanged=(allowed)=>{
@@ -2065,7 +2069,8 @@ $('modalDownloadBtn').onclick=()=>{
   if(dlState==='needs_permission'){bridge?.openInstallPermissionSettings?.();return}
   if(latestUpdate.apkUrl&&bridge&&typeof bridge.downloadUpdateApk==='function'){
     dlState='downloading';
-    updateDownloadUi({percent:0,downloadedBytes:0,totalBytes:latestUpdate.apkSizeBytes,message:'Starting...'});
+    lastDlOpts={percent:0,downloadedBytes:0,totalBytes:latestUpdate.apkSizeBytes,buffering:false};
+    updateDownloadUi(lastDlOpts);
     bridge.downloadUpdateApk(latestUpdate.apkUrl,Number(latestUpdate.apkSizeBytes)||0);
   }else{
     openReleaseUrl(latestUpdate.apkUrl||latestUpdate.url);

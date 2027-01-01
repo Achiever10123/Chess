@@ -29,17 +29,24 @@ sealed interface ApkDownloadResult {
 data class ApkDownloadProgress(
     val downloadedBytes: Long,
     val totalBytes: Long,
-    val percent: Int
+    val percent: Int,
+    val buffering: Boolean = false
 )
 
 /**
  * Streams a verified GitHub Releases APK into app-private cache storage
  * (no broad storage permissions required) and launches the Android system
  * package installer through a scoped FileProvider URI.
+ * Automatically resumes with HTTP Range requests and keeps buffering on
+ * transient network drops until the download completes or is cancelled.
  */
 class InAppApkDownloader(
     context: Context,
-    private val httpClient: OkHttpClient = defaultClient()
+    private val httpClient: OkHttpClient = defaultClient(),
+    private val retryDelayMs: (Int) -> Long = { attempt ->
+        val shifted = 1L shl attempt.coerceIn(0, 3)
+        (BASE_RETRY_DELAY_MS * shifted).coerceAtMost(MAX_RETRY_DELAY_MS)
+    }
 ) {
     private val appContext = context.applicationContext
     private val updatesDir: File = File(appContext.cacheDir, UPDATES_DIR_NAME).apply { mkdirs() }
@@ -109,95 +116,191 @@ class InAppApkDownloader(
         val tempFile = File(updatesDir, "$APK_FILE_NAME.part")
         if (tempFile.exists()) tempFile.delete()
 
-        try {
-            val request = Request.Builder()
-                .url(rawUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "application/octet-stream, application/vnd.android.package-archive")
-                .get()
-                .build()
+        var totalRead = 0L
+        var knownTotal = expectedTotalBytes.coerceAtLeast(0L)
+        var consecutiveFailures = 0
+        var lastReportedAtMs = 0L
+        var lastPercent = -1
+        val buffer = ByteArray(16 * 1024)
 
-            httpClient.newCall(request).execute().use { response ->
-                val finalUrl = response.request.url.toString()
-                if (!isAllowedDownloadUrl(finalUrl)) {
-                    return@withContext ApkDownloadResult.Error("Redirect host was blocked for security.")
-                }
-                if (!response.isSuccessful) {
-                    return@withContext ApkDownloadResult.Error(
-                        "Download failed (HTTP ${response.code})."
-                    )
-                }
+        fun currentPercent(): Int =
+            if (knownTotal > 0L) {
+                ((totalRead * 100L) / knownTotal).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
 
-                val body = response.body ?: return@withContext ApkDownloadResult.Error(
-                    "Empty response while downloading update."
+        suspend fun waitAndBuffer() {
+            currentCoroutineContext().ensureActive()
+            onProgress(
+                ApkDownloadProgress(
+                    downloadedBytes = totalRead,
+                    totalBytes = knownTotal,
+                    percent = currentPercent(),
+                    buffering = true
                 )
-                val contentLength = body.contentLength().takeIf { it > 0L }
-                    ?: expectedTotalBytes.coerceAtLeast(0L)
-                if (contentLength > MAX_APK_BYTES) {
-                    return@withContext ApkDownloadResult.Error("Update file exceeded the maximum allowed size.")
+            )
+            val waitMs = retryDelayMs(consecutiveFailures).coerceAtLeast(0L)
+            consecutiveFailures++
+            if (waitMs > 0L) {
+                kotlinx.coroutines.delay(waitMs)
+            }
+            currentCoroutineContext().ensureActive()
+        }
+
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val reqBuilder = Request.Builder()
+                    .url(rawUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/octet-stream, application/vnd.android.package-archive")
+                    .get()
+                if (totalRead > 0L) {
+                    reqBuilder.header("Range", "bytes=$totalRead-")
                 }
 
-                var totalRead = 0L
-                var lastReportedAtMs = 0L
-                var lastPercent = -1
-                val buffer = ByteArray(16 * 1024)
+                var madeProgress = false
+                try {
+                    httpClient.newCall(reqBuilder.build()).execute().use { response ->
+                        val finalUrl = response.request.url.toString()
+                        if (!isAllowedDownloadUrl(finalUrl)) {
+                            tempFile.delete()
+                            return@withContext ApkDownloadResult.Error("Redirect host was blocked for security.")
+                        }
 
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            totalRead += read
-                            if (totalRead > MAX_APK_BYTES) {
-                                throw IOException("Update file exceeded maximum size")
+                        val code = response.code
+                        if (code == 416) {
+                            if (totalRead > 4L && hasZipMagic(tempFile)) {
+                                if (finalApkFile.exists()) finalApkFile.delete()
+                                if (!tempFile.renameTo(finalApkFile)) {
+                                    tempFile.copyTo(finalApkFile, overwrite = true)
+                                    tempFile.delete()
+                                }
+                                onProgress(ApkDownloadProgress(totalRead, totalRead, 100, buffering = false))
+                                return@withContext ApkDownloadResult.Success(finalApkFile, totalRead)
                             }
-                            output.write(buffer, 0, read)
+                            tempFile.delete()
+                            totalRead = 0L
+                            throw IOException("Range reset needed")
+                        }
 
-                            val now = System.currentTimeMillis()
-                            val pct = if (contentLength > 0L) {
-                                ((totalRead * 100L) / contentLength).toInt().coerceIn(0, 100)
-                            } else {
-                                -1
-                            }
-                            if (now - lastReportedAtMs >= PROGRESS_INTERVAL_MS || (pct >= 0 && pct != lastPercent && pct % 2 == 0)) {
-                                lastReportedAtMs = now
-                                lastPercent = pct
-                                onProgress(ApkDownloadProgress(totalRead, contentLength, pct.coerceAtLeast(0)))
+                        if (code == 408 || code == 429 || code in 500..599) {
+                            throw IOException("Transient HTTP $code")
+                        }
+
+                        if (!response.isSuccessful) {
+                            tempFile.delete()
+                            return@withContext ApkDownloadResult.Error(
+                                "Download failed (HTTP $code)."
+                            )
+                        }
+
+                        val body = response.body ?: throw IOException("Empty response body")
+                        val contentRange = if (code == 206) parseContentRange(response.header("Content-Range")) else null
+                        val isPartial = code == 206 && totalRead > 0L && (contentRange == null || contentRange.first == totalRead)
+                        if (!isPartial) {
+                            // Server ignored Range, mismatched offset, or first attempt; restart cleanly
+                            totalRead = 0L
+                        }
+
+                        val rangeTotal = if (isPartial) contentRange?.second else null
+                        val headerLen = response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+                        val bodyLen = headerLen ?: body.contentLength().takeIf { it > 0L }
+                        knownTotal = when {
+                            rangeTotal != null && rangeTotal > 0L -> rangeTotal
+                            isPartial && bodyLen != null -> totalRead + bodyLen
+                            !isPartial && bodyLen != null -> maxOf(bodyLen, expectedTotalBytes.coerceAtLeast(0L))
+                            else -> knownTotal
+                        }
+                        if (knownTotal > MAX_APK_BYTES) {
+                            tempFile.delete()
+                            return@withContext ApkDownloadResult.Error("Update file exceeded the maximum allowed size.")
+                        }
+
+                        val expectedRemaining = if (isPartial && knownTotal > 0L) (knownTotal - totalRead).coerceAtLeast(0L) else bodyLen
+                        var bytesThisAttempt = 0L
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(tempFile, isPartial).use { output ->
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    totalRead += read
+                                    bytesThisAttempt += read
+                                    if (bytesThisAttempt > 0L) {
+                                        madeProgress = true
+                                        consecutiveFailures = 0
+                                    }
+                                    if (totalRead > MAX_APK_BYTES) {
+                                        tempFile.delete()
+                                        return@withContext ApkDownloadResult.Error("Update file exceeded the maximum allowed size.")
+                                    }
+                                    output.write(buffer, 0, read)
+
+                                    val now = System.currentTimeMillis()
+                                    val pct = currentPercent()
+                                    if (now - lastReportedAtMs >= PROGRESS_INTERVAL_MS || (knownTotal > 0L && pct != lastPercent && pct % 2 == 0)) {
+                                        lastReportedAtMs = now
+                                        lastPercent = pct
+                                        onProgress(
+                                            ApkDownloadProgress(
+                                                downloadedBytes = totalRead,
+                                                totalBytes = knownTotal,
+                                                percent = pct,
+                                                buffering = false
+                                            )
+                                        )
+                                    }
+                                }
+                                output.flush()
                             }
                         }
-                        output.flush()
+
+                        if (expectedRemaining != null && bytesThisAttempt < expectedRemaining) {
+                            throw IOException("Connection closed early ($bytesThisAttempt/$expectedRemaining bytes)")
+                        }
+                        if (knownTotal > 0L && totalRead < knownTotal) {
+                            throw IOException("Incomplete APK stream ($totalRead/$knownTotal bytes)")
+                        }
+
+                        if (totalRead < 4L || !hasZipMagic(tempFile)) {
+                            tempFile.delete()
+                            return@withContext ApkDownloadResult.Error(
+                                "Downloaded file is not a valid Android APK."
+                            )
+                        }
+
+                        if (finalApkFile.exists()) finalApkFile.delete()
+                        if (!tempFile.renameTo(finalApkFile)) {
+                            tempFile.copyTo(finalApkFile, overwrite = true)
+                            tempFile.delete()
+                        }
+
+                        onProgress(ApkDownloadProgress(totalRead, totalRead, 100, buffering = false))
+                        return@withContext ApkDownloadResult.Success(finalApkFile, totalRead)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    Log.w(TAG, "Transient network interruption at $totalRead bytes; buffering and retrying", e)
+                    if (madeProgress) {
+                        consecutiveFailures = 0
+                    }
+                    waitAndBuffer()
                 }
-
-                if (totalRead < 4L || !hasZipMagic(tempFile)) {
-                    tempFile.delete()
-                    return@withContext ApkDownloadResult.Error(
-                        "Downloaded file is not a valid Android APK."
-                    )
-                }
-
-                if (finalApkFile.exists()) finalApkFile.delete()
-                if (!tempFile.renameTo(finalApkFile)) {
-                    tempFile.copyTo(finalApkFile, overwrite = true)
-                    tempFile.delete()
-                }
-
-                onProgress(ApkDownloadProgress(totalRead, totalRead, 100))
-                ApkDownloadResult.Success(finalApkFile, totalRead)
             }
         } catch (e: CancellationException) {
             tempFile.delete()
             throw e
-        } catch (e: IOException) {
-            tempFile.delete()
-            Log.w(TAG, "Network or IO error downloading APK", e)
-            ApkDownloadResult.Error("Download interrupted. Check your connection and retry.")
         } catch (e: Exception) {
             tempFile.delete()
             Log.e(TAG, "Unexpected error downloading APK", e)
-            ApkDownloadResult.Error("Could not download the update.")
+            return@withContext ApkDownloadResult.Error("Could not download the update.")
         }
+        @Suppress("UNREACHABLE_CODE")
+        ApkDownloadResult.Error("Could not download the update.")
     }
 
     fun cleanupStaleFiles() {
@@ -217,6 +320,9 @@ class InAppApkDownloader(
         private const val USER_AGENT = "CookedChessLab/1.0 (Android; contact: silentzy97@gmail.com)"
         private const val MAX_APK_BYTES = 150L * 1024L * 1024L
         private const val PROGRESS_INTERVAL_MS = 120L
+        private const val BASE_RETRY_DELAY_MS = 1000L
+        private const val MAX_RETRY_DELAY_MS = 8000L
+        private val CONTENT_RANGE_REGEX = Regex("^bytes\\s+(\\d+)-\\d+/(\\d+)$", RegexOption.IGNORE_CASE)
 
         private val ALLOWED_HOSTS = setOf(
             "github.com",
@@ -225,6 +331,16 @@ class InAppApkDownloader(
             "github-releases.githubusercontent.com",
             "release-assets.githubusercontent.com"
         )
+
+        fun parseContentRange(header: String?): Pair<Long, Long>? {
+            if (header.isNullOrBlank()) return null
+            val match = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return null
+            val start = match.groupValues[1].toLongOrNull() ?: return null
+            val total = match.groupValues[2].toLongOrNull()?.takeIf { it > 0L } ?: return null
+            return if (start in 0L until total) start to total else null
+        }
+
+        fun parseContentRangeTotal(header: String?): Long? = parseContentRange(header)?.second
 
         fun isAllowedDownloadUrl(url: String): Boolean {
             if (url.isBlank()) return false
@@ -254,8 +370,8 @@ class InAppApkDownloader(
             OkHttpClient.Builder()
                 .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS))
                 .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .callTimeout(5, TimeUnit.MINUTES)
+                .readTimeout(25, TimeUnit.SECONDS)
+                .callTimeout(0, TimeUnit.MILLISECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()
