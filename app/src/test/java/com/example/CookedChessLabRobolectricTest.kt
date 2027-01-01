@@ -205,6 +205,10 @@ class CookedChessLabRobolectricTest {
         assertEquals("Achiever10123/Chess", bridge.getUpdateRepo())
         assertFalse(bridge.setUpdateRepo("invalid repo"))
         assertFalse(bridge.openReleaseUrl("https://evil.example.com/app.apk"))
+        // Haptic bridge validates allowlist safely without throwing in JVM tests
+        bridge.haptic("move")
+        bridge.haptic("capture")
+        bridge.haptic("invalid_haptic_kind")
         bridge.detach()
     }
 
@@ -389,6 +393,46 @@ class CookedChessLabRobolectricTest {
             val bytes = context.assets.open("www/assets/sounds/woodland/$file").use { it.readBytes() }
             assertTrue("Empty woodland/$file", bytes.size > 500)
         }
+        for (file in listOf("Move.mp3", "Capture.mp3", "Check.mp3", "Confirmation.mp3", "Error.mp3", "Victory.mp3", "Defeat.mp3", "Draw.mp3")) {
+            val bytes = context.assets.open("www/assets/sounds/thud/$file").use { it.readBytes() }
+            assertTrue("Empty thud/$file", bytes.size > 500)
+        }
+        for (file in listOf("Move.mp3", "Capture.mp3", "Check.mp3", "GenericNotify.mp3", "Victory.mp3", "Defeat.mp3", "Draw.mp3")) {
+            val bytes = context.assets.open("www/assets/sounds/sfx/$file").use { it.readBytes() }
+            assertTrue("Empty sfx/$file", bytes.size > 500)
+        }
+
+        // Verify custom board color themes and swatch picker
+        for (theme in listOf("Classic", "Walnut", "Emerald", "Blue", "Felt", "Maple", "Ocean", "Slate", "Cherry", "Candy")) {
+            assertTrue("Missing theme $theme", appJs.contains("$theme:"))
+        }
+        assertTrue(appJs.contains("CUSTOM_THEME_KEY"))
+        assertTrue(appJs.contains("safeHex"))
+        assertTrue(appJs.contains("getBoardColors"))
+        assertTrue(appJs.contains("theme-swatch-grid"))
+        assertTrue(appJs.contains("custom-color-row"))
+        assertTrue(css.contains(".theme-swatch-grid"))
+        assertTrue(css.contains(".custom-color-row"))
+
+        // Verify endgame cue sounds, preview button, visual piece browser, drag-and-drop, haptics, captured bar, and promotion picker
+        assertTrue(appJs.contains("playCueSound"))
+        assertTrue(appJs.contains("icon-pill-btn"))
+        assertTrue(appJs.contains("renderPieceBrowser"))
+        assertTrue(appJs.contains("piece-browser"))
+        assertTrue(appJs.contains("activeDrag"))
+        assertTrue(appJs.contains("drag-ghost"))
+        assertTrue(appJs.contains("bridge.haptic"))
+        assertTrue(appJs.contains("renderCapturedBar"))
+        assertTrue(html.contains("""id="p1CapBar""""))
+        assertTrue(html.contains("""id="twinCapBar""""))
+        assertTrue(html.contains("""id="promoModal""""))
+        assertTrue(html.contains("""id="promoGrid""""))
+        assertTrue(appJs.contains("isPromotionMove"))
+        assertTrue(appJs.contains("promptPromotion"))
+        assertTrue(css.contains(".drag-ghost"))
+        assertTrue(css.contains(".cap-bar"))
+        assertTrue(css.contains(".piece-browser"))
+        assertTrue(css.contains(".promo-grid"))
     }
 
     @Test

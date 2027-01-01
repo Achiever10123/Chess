@@ -135,6 +135,8 @@ const PIECE_CODES=['wP','wN','wB','wR','wQ','wK','bP','bN','bB','bR','bQ','bK'];
 const SOUND_PACKS=[
   {id:'woodland',name:'Wood'},
   {id:'standard',name:'Standard'},
+  {id:'thud',name:'Thud'},
+  {id:'sfx',name:'SFX'},
   {id:'synth',name:'Synth wood'}
 ];
 const SOUND_PACK_IDS=new Set(SOUND_PACKS.map(p=>p.id));
@@ -164,6 +166,32 @@ const SOUND_MAP={
     defeat:'assets/sounds/standard/GenericNotify.mp3',
     draw:'assets/sounds/standard/GenericNotify.mp3',
     lowtime:'assets/sounds/standard/LowTime.mp3'
+  },
+  thud:{
+    move:'assets/sounds/thud/Move.mp3',
+    capture:'assets/sounds/thud/Capture.mp3',
+    check:'assets/sounds/thud/Check.mp3',
+    mate:'assets/sounds/thud/Check.mp3',
+    select:'assets/sounds/standard/Select.mp3',
+    confirm:'assets/sounds/thud/Confirmation.mp3',
+    error:'assets/sounds/thud/Error.mp3',
+    victory:'assets/sounds/thud/Victory.mp3',
+    defeat:'assets/sounds/thud/Defeat.mp3',
+    draw:'assets/sounds/thud/Draw.mp3',
+    lowtime:'assets/sounds/standard/LowTime.mp3'
+  },
+  sfx:{
+    move:'assets/sounds/sfx/Move.mp3',
+    capture:'assets/sounds/sfx/Capture.mp3',
+    check:'assets/sounds/sfx/Check.mp3',
+    mate:'assets/sounds/sfx/Check.mp3',
+    select:'assets/sounds/standard/Select.mp3',
+    confirm:'assets/sounds/sfx/GenericNotify.mp3',
+    error:'assets/sounds/standard/Error.mp3',
+    victory:'assets/sounds/sfx/Victory.mp3',
+    defeat:'assets/sounds/sfx/Defeat.mp3',
+    draw:'assets/sounds/sfx/Draw.mp3',
+    lowtime:'assets/sounds/standard/LowTime.mp3'
   }
 };
 const safePieceSet=id=>PIECE_SET_IDS.has(id)?id:'cburnett';
@@ -187,25 +215,60 @@ function preloadPieceSet(setId){
   });
 }
 
+const CUSTOM_THEME_KEY='Custom';
+const DEFAULT_CUSTOM_LIGHT='#eed7b4';
+const DEFAULT_CUSTOM_DARK='#6a8d73';
+const HEX_COLOR_RE=/^#[0-9a-f]{6}$/i;
+const safeHex=(val,fallback)=>(typeof val==='string'&&HEX_COLOR_RE.test(val.trim()))?val.trim().toLowerCase():fallback;
+
 const THEMES={
   Classic:['#eed7b4','#9c704c'],
+  Walnut:['#f0d9b5','#8c5a3c'],
+  Emerald:['#e8f0e4','#3f7d58'],
+  Blue:['#dee3e6','#4d7399'],
   Felt:['#e9dfc4','#4f7a63'],
-  Walnut:['#f0d9b5','#a0714f'],
+  Maple:['#f3e2c7','#b58863'],
   Ocean:['#dde7ee','#5b82a6'],
   Slate:['#d9d9de','#70707c'],
+  Cherry:['#f2dfd8','#96514b'],
   Candy:['#fde3ec','#c96f98']
 };
+const THEME_NAMES=[...Object.keys(THEMES),CUSTOM_THEME_KEY];
+const safeBoardTheme=name=>(name===CUSTOM_THEME_KEY||Object.prototype.hasOwnProperty.call(THEMES,name))?name:'Classic';
 
 let o={
-  theme:'Classic',pieceSet:'cburnett',
-  coords:true,dots:true,last:true,check:true,arrows:true,anim:true,
+  theme:'Classic',customLight:DEFAULT_CUSTOM_LIGHT,customDark:DEFAULT_CUSTOM_DARK,
+  pieceSet:'cburnett',
+  coords:true,dots:true,last:true,check:true,arrows:true,anim:true,haptics:true,
   sound:true,soundPack:'woodland',volume:65,
   side:'w',level:'Normal',flip:false,delay:400,user:'TheSilentAchiever'
 };
 try{o={...o,...JSON.parse(localStorage.getItem('opts'))}}catch(e){}
+o.theme=safeBoardTheme(o.theme);
+o.customLight=safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT);
+o.customDark=safeHex(o.customDark,DEFAULT_CUSTOM_DARK);
 o.pieceSet=safePieceSet(o.pieceSet);
 o.soundPack=safeSoundPack(o.soundPack);
-const getThemeKey=()=>`${o.theme}|${o.pieceSet}`;
+
+function getBoardColors(){
+  if(o.theme===CUSTOM_THEME_KEY){
+    return [safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT),safeHex(o.customDark,DEFAULT_CUSTOM_DARK)];
+  }
+  return THEMES[o.theme]||THEMES.Classic;
+}
+function syncBoardCssVars(){
+  const [L,D]=getBoardColors();
+  const root=document.documentElement;
+  if(root&&root.style){
+    root.style.setProperty('--l',L);
+    root.style.setProperty('--d',D);
+  }
+}
+syncBoardCssVars();
+const getThemeKey=()=>{
+  const [L,D]=getBoardColors();
+  return `${o.theme}|${L},${D}|${o.pieceSet}`;
+};
 
 const appVer=bridge&&typeof bridge.getAppVersion==='function'?bridge.getAppVersion():'1.0';
 $('homeVerSub').textContent=`v${appVer} \u00b7 Board, sound, updates`;
@@ -308,12 +371,13 @@ function preloadSoundPack(packId){
   if(!map)return;
   ['move','capture','check','select'].forEach(k=>{if(map[k])loadSoundBuffer(map[k])});
 }
-function playSample(kind,gainMul){
+function playSample(kind,gainMul,force){
   const pack=safeSoundPack(o.soundPack);
   const map=SOUND_MAP[pack];
   if(!map||!map[kind])return false;
   const url=map[kind];
-  const vol=Math.max(0,Math.min(1,Math.sqrt(volScale())*(gainMul||1)));
+  const baseVol=force?Math.max(0.25,volScale()):volScale();
+  const vol=Math.max(0,Math.min(1,Math.sqrt(baseVol)*(gainMul||1)));
   if(vol<=0.001)return true;
   const ctx=ensureAudio();
   if(!ctx)return false;
@@ -333,7 +397,40 @@ function playSample(kind,gainMul){
   return false;
 }
 
+function haptic(kind){
+  if(!o.haptics)return;
+  try{
+    if(bridge&&typeof bridge.haptic==='function'){bridge.haptic(kind)}
+    else if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function'){
+      navigator.vibrate(kind==='capture'?24:kind==='error'?[26,32,26]:kind==='select'?8:14);
+    }
+  }catch(e){}
+}
+
+function playCueSound(kind,force){
+  if(!force&&!o.sound)return;
+  const vol=force?Math.max(0.25,volScale()):volScale();
+  if(vol<=0.001)return;
+  if(o.soundPack!=='synth'&&playSample(kind,0.92,force))return;
+  try{
+    const ctx=ensureAudio();
+    if(!ctx)return;
+    const t0=ctx.currentTime;
+    const notes=kind==='victory'?[392,523.25,659.25]:kind==='confirm'?[523.25,659.25]:kind==='defeat'?[293.66,220]:kind==='draw'?[392,392]:[220,174.61];
+    notes.forEach((hz,idx)=>{
+      const osc=ctx.createOscillator(),g=ctx.createGain(),at=t0+idx*0.075;
+      osc.type=kind==='error'?'sawtooth':'sine';
+      osc.frequency.setValueAtTime(hz,at);
+      g.gain.setValueAtTime(0.0001,at);
+      g.gain.linearRampToValueAtTime(vol*(kind==='error'?0.1:0.15),at+0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001,at+0.24);
+      osc.connect(g).connect(ctx.destination);osc.start(at);osc.stop(at+0.26);
+    });
+  }catch(e){}
+}
+
 function playSelectSound(){
+  haptic('select');
   if(!o.sound)return;
   const vol=volScale();
   if(vol<=0.001)return;
@@ -345,14 +442,21 @@ function playSelectSound(){
   }catch(e){}
 }
 function sound(m,game){
-  if(!o.sound||!m)return;
-  const vol=volScale();
-  if(vol<=0.001)return;
+  if(!m)return;
   const isMate=Boolean(game&&game.in_checkmate&&game.in_checkmate());
   const isCheck=Boolean(game&&game.in_check&&game.in_check());
   const isCastle=Boolean(m.flags&&(m.flags.includes('k')||m.flags.includes('q')));
   const isCap=Boolean(m.captured);
   const isPromo=Boolean(m.promotion);
+
+  if(isMate)haptic('end');
+  else if(isCheck)haptic('check');
+  else if(isCap)haptic('capture');
+  else haptic('move');
+
+  if(!o.sound)return;
+  const vol=volScale();
+  if(vol<=0.001)return;
 
   if(o.soundPack!=='synth'){
     const kind=isMate?'mate':isCheck?'check':isCap?'capture':'move';
@@ -421,10 +525,10 @@ $('headerSoundBtn').onclick=()=>{
 const miniSvgCache=new Map();
 function renderMiniBoard(game,flip){
   const setId=safePieceSet(o.pieceSet);
-  const key=`${game.fen()}|${flip?1:0}|${o.theme}|${setId}`;
+  const [L,D]=getBoardColors();
+  const key=`${game.fen()}|${flip?1:0}|${o.theme}|${L},${D}|${setId}`;
   const hit=miniSvgCache.get(key);
   if(hit)return hit;
-  const [L,D]=THEMES[o.theme]||THEMES.Classic;
   let out='<svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">';
   for(let row=0;row<8;row++){
     for(let col=0;col<8;col++){
@@ -535,6 +639,160 @@ function animatePieceMove(boardEl,fromSq,toSq,flip){
   anim.oncancel=()=>{pieceLayer.classList.remove('piece-moving')};
 }
 
+// Drag-and-drop piece controller (works with touch and mouse across all boards)
+let activeDrag=null,dragGhostEl=null,suppressClickUntil=0;
+function getDragGhost(){
+  if(dragGhostEl)return dragGhostEl;
+  const img=document.createElement('img');
+  img.className='drag-ghost';
+  img.alt='';
+  img.decoding='sync';
+  img.draggable=false;
+  document.body.append(img);
+  dragGhostEl=img;
+  return img;
+}
+function clearActiveDrag(){
+  if(!activeDrag)return;
+  const {originBtn,hoverBtn}=activeDrag;
+  originBtn?.classList.remove('drag-origin');
+  hoverBtn?.classList.remove('drop-target');
+  if(dragGhostEl)dragGhostEl.style.transform='translate3d(-999px,-999px,0)';
+  activeDrag=null;
+}
+document.addEventListener('pointermove',e=>{
+  if(!activeDrag||e.pointerId!==activeDrag.pointerId)return;
+  const dx=e.clientX-activeDrag.startX;
+  const dy=e.clientY-activeDrag.startY;
+  if(!activeDrag.started){
+    if(Math.hypot(dx,dy)<6)return;
+    activeDrag.started=true;
+    activeDrag.originBtn.classList.add('drag-origin');
+    const ghost=getDragGhost();
+    ghost.src=activeDrag.imgSrc;
+    ghost.style.width=activeDrag.size+'px';
+    ghost.style.height=activeDrag.size+'px';
+    const st=boardCache.get(activeDrag.boardEl);
+    const ctx=st?.ctx;
+    if(ctx&&ctx.sel!==activeDrag.fromSq){
+      playSelectSound();
+      draw(activeDrag.boardEl,ctx.game,ctx.flip,ctx.onMove,activeDrag.fromSq,null,ctx.customArrows);
+    }
+  }
+  e.preventDefault();
+  const half=activeDrag.size/2;
+  getDragGhost().style.transform=`translate3d(${e.clientX-half}px,${e.clientY-half}px,0)`;
+  const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest?.('button[data-sq]');
+  const nextHover=(hit&&activeDrag.boardEl.contains(hit)&&activeDrag.targets.includes(hit.dataset.sq))?hit:null;
+  if(nextHover!==activeDrag.hoverBtn){
+    activeDrag.hoverBtn?.classList.remove('drop-target');
+    activeDrag.hoverBtn=nextHover;
+    nextHover?.classList.add('drop-target');
+  }
+},{passive:false});
+function finishDrag(e,cancelled){
+  if(!activeDrag||e.pointerId!==activeDrag.pointerId)return;
+  const d=activeDrag;
+  clearActiveDrag();
+  if(!d.started)return;
+  suppressClickUntil=Date.now()+260;
+  const st=boardCache.get(d.boardEl);
+  const ctx=st?.ctx;
+  if(!cancelled&&ctx&&d.hoverBtn){
+    const toSq=d.hoverBtn.dataset.sq;
+    if(d.targets.includes(toSq)){
+      ctx.onMove(d.fromSq,toSq);
+    }
+  }
+}
+document.addEventListener('pointerup',e=>finishDrag(e,false));
+document.addEventListener('pointercancel',e=>finishDrag(e,true));
+window.addEventListener('blur',clearActiveDrag);
+
+// Pawn promotion picker modal
+let promoOpen=false,promoCallback=null;
+function closePromoModal(){
+  promoOpen=false;
+  promoCallback=null;
+  const el=$('promoModal');
+  if(el)el.hidden=true;
+  try{bridge?.onOverlayStateChanged?.(modalOpen)}catch(e){}
+}
+function isPromotionMove(game,from,to){
+  return Boolean(game&&game.moves({square:from,verbose:true}).some(m=>m.to===to&&m.promotion));
+}
+function promptPromotion(color,onPick){
+  const el=$('promoModal'),grid=$('promoGrid');
+  if(!el||!grid){onPick('q');return}
+  const setId=safePieceSet(o.pieceSet);
+  const choices=[['q','Queen'],['r','Rook'],['b','Bishop'],['n','Knight']];
+  grid.textContent='';
+  choices.forEach(([code,label])=>{
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='promo-btn';
+    btn.setAttribute('aria-label',`Promote to ${label}`);
+    const img=document.createElement('img');
+    img.src=pieceAssetUrl(setId,color,code);
+    img.alt='';
+    img.decoding='async';
+    btn.append(img);
+    btn.onclick=()=>{
+      const cb=promoCallback;
+      closePromoModal();
+      if(cb)cb(code);
+    };
+    grid.append(btn);
+  });
+  promoCallback=onPick;
+  promoOpen=true;
+  el.hidden=false;
+  try{bridge?.onOverlayStateChanged?.(true)}catch(e){}
+}
+$('promoModal').onclick=e=>{if(e.target===$('promoModal'))closePromoModal()};
+
+// Captured pieces and live material advantage renderer
+const BASE_COUNTS={p:8,n:2,b:2,r:2,q:1};
+const CAP_ORDER=['q','r','b','n','p'];
+function renderCapturedBar(el,game,bottomColor){
+  if(!el||!game)return;
+  const counts={w:{p:0,n:0,b:0,r:0,q:0},b:{p:0,n:0,b:0,r:0,q:0}};
+  const board=game.board();
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const sq=board[r][c];
+      if(sq&&sq.type!=='k'&&counts[sq.color][sq.type]!==undefined){
+        counts[sq.color][sq.type]++;
+      }
+    }
+  }
+  const capturedBy={w:[],b:[]};
+  let matW=0,matB=0;
+  CAP_ORDER.forEach(t=>{
+    const missB=Math.max(0,BASE_COUNTS[t]-counts.b[t]);
+    const missW=Math.max(0,BASE_COUNTS[t]-counts.w[t]);
+    for(let k=0;k<missB;k++)capturedBy.w.push(t);
+    for(let k=0;k<missW;k++)capturedBy.b.push(t);
+    matW+=counts.w[t]*PIECE_VAL[t];
+    matB+=counts.b[t]*PIECE_VAL[t];
+  });
+  const diff=matW-matB;
+  const topColor=bottomColor==='b'?'w':'b';
+  const setId=safePieceSet(o.pieceSet);
+  const buildSide=(sideColor,lostColor,adv)=>{
+    const list=capturedBy[sideColor];
+    const imgs=list.map(t=>`<img class="cap-piece-img" src="${pieceAssetUrl(setId,lostColor,t)}" alt="" decoding="async">`).join('');
+    const badge=adv>0?`<span class="cap-adv">+${adv}</span>`:'';
+    return `<div class="cap-side"><div class="cap-pieces">${imgs}</div>${badge}</div>`;
+  };
+  const hasAny=capturedBy.w.length>0||capturedBy.b.length>0||diff!==0;
+  el.hidden=!hasAny;
+  if(!hasAny)return;
+  const bottomAdv=bottomColor==='w'?diff:-diff;
+  const topAdv=-bottomAdv;
+  el.innerHTML=buildSide(bottomColor,topColor,bottomAdv)+buildSide(topColor,bottomColor,topAdv);
+}
+
 // Persistent 64-square DOM diffing board renderer (eliminates full DOM rebuilds on every tap)
 const boardCache=new WeakMap();
 function ensureBoardGrid(el){
@@ -552,7 +810,33 @@ function ensureBoardGrid(el){
     const fl=document.createElement('small');fl.className='fl';
     b.append(pieceSlot,rk,fl);
     b._idx=i;
+    b.addEventListener('pointerdown',e=>{
+      if(e.button!==0&&e.pointerType==='mouse')return;
+      const ctx=st.ctx;
+      if(!ctx)return;
+      const sq=b.dataset.sq;
+      const p=ctx.game.get(sq);
+      if(!p||p.color!==ctx.game.turn())return;
+      const targets=ctx.game.moves({square:sq,verbose:true}).map(m=>m.to);
+      if(!targets.length)return;
+      const rect=b.getBoundingClientRect();
+      clearActiveDrag();
+      activeDrag={
+        pointerId:e.pointerId,
+        boardEl:el,
+        originBtn:b,
+        hoverBtn:null,
+        fromSq:sq,
+        targets,
+        startX:e.clientX,
+        startY:e.clientY,
+        size:Math.max(36,rect.width*0.96),
+        imgSrc:pieceAssetUrl(o.pieceSet,p.color,p.type),
+        started:false
+      };
+    });
     b.onclick=()=>{
+      if(Date.now()<suppressClickUntil)return;
       const ctx=st.ctx;
       if(!ctx)return;
       const sq=b.dataset.sq;
@@ -575,7 +859,7 @@ function ensureBoardGrid(el){
 function draw(el,game,flip,onMove,sel,animMove,customArrows){
   const st=ensureBoardGrid(el);
   const effectiveFlip=o.flip?!flip:flip;
-  const [L,D]=THEMES[o.theme]||THEMES.Classic;
+  const [L,D]=getBoardColors();
   const last=game.history({verbose:true}).pop();
   const to=sel?game.moves({square:sel,verbose:true}).map(m=>m.to):[];
   const inCheck=Boolean(o.check&&game.in_check());
@@ -605,6 +889,7 @@ function draw(el,game,flip,onMove,sel,animMove,customArrows){
       cell.pieceKey=pk;
       cell.pieceSlot.innerHTML=p?getPieceSvg(p.color,p.type):'';
     }
+    b.classList.toggle('has-piece',Boolean(p&&p.color===turn));
 
     b.classList.toggle('sel',sq===sel);
     b.classList.toggle('dot',Boolean(o.dots&&to.includes(sq)));
@@ -766,6 +1051,7 @@ function updatePuzzleHeader(mode){
   const badge=$('p1Mode');
   badge.textContent=mode==='mate'?'Mate in 1':'Defense';
   badge.className='tag'+(mode==='mate'?' is-gold':'');
+  renderCapturedBar($('p1CapBar'),g,puzzleFlip?'b':'w');
 }
 
 function load(){
@@ -776,18 +1062,28 @@ function load(){
   puzzleFlip=g.turn()==='b';
   puzzleDone=false;
   $('task').textContent=`${date} \u00b7 ${title}. ${sub}`;
-  $('m1').textContent='Tap a piece, then choose its target square.';
+  $('m1').textContent='Tap or drag a piece to its target square.';
   setMsgTone('m1Box','');
   updatePuzzleHeader(mode);
-  puzzlePlay=(from,to)=>{
+  const executePuzzleMove=(from,to,promo)=>{
     if(puzzleDone)return;
     puzzleDone=true;
-    const mvObj=g.move({from,to,promotion:'q'}),san=mvObj.san;
+    const mvObj=g.move({from,to,promotion:promo||'q'}),san=mvObj.san;
     sound(mvObj,g);
     const ok=mode==='mate'?g.in_checkmate():!mateIn1(g);
     puzzleArrows=[];
-    if(ok){s.score++;s.streak++}else{
+    if(ok){
+      s.score++;s.streak++;
+      setTimeout(()=>{
+        playCueSound(mode==='mate'&&g.in_checkmate()?'victory':'confirm');
+        haptic('solve');
+      },110);
+    }else{
       s.streak=0;s.again++;
+      setTimeout(()=>{
+        playCueSound('error');
+        haptic('error');
+      },110);
       if(mode==='safe'){
         const oppMate=g.moves({verbose:true}).find(m=>m.san.includes('#'));
         if(oppMate)puzzleArrows=[{from:oppMate.from,to:oppMate.to,color:'#e5604d',opacity:0.95}];
@@ -795,7 +1091,7 @@ function load(){
         g.undo();
         const kill=g.moves({verbose:true}).find(m=>m.san.includes('#'));
         if(kill)puzzleArrows=[{from:kill.from,to:kill.to,color:'#26c26f',opacity:0.95}];
-        g.move({from,to,promotion:'q'});
+        g.move({from,to,promotion:promo||'q'});
       }
     }
     setMsgTone('m1Box',ok?'is-ok':'is-bad');
@@ -803,6 +1099,14 @@ function load(){
     updatePuzzleHeader(mode);
     draw($('b1'),g,puzzleFlip,puzzlePlay,null,mvObj,puzzleArrows);
     stats();
+  };
+  puzzlePlay=(from,to)=>{
+    if(puzzleDone)return;
+    if(isPromotionMove(g,from,to)){
+      promptPromotion(g.turn(),code=>executePuzzleMove(from,to,code));
+      return;
+    }
+    executePuzzleMove(from,to,'q');
   };
   draw($('b1'),g,puzzleFlip,puzzlePlay,null,null,puzzleArrows);
   renderPuzzleList();
@@ -846,14 +1150,15 @@ function updateTwinStatus(){
   const lb=$('twinLevelBadge');
   lb.textContent=o.level;
   lb.className='tag'+(o.level==='Hard'?' is-hot':o.level==='Normal'?' is-gold':'');
+  renderCapturedBar($('twinCapBar'),t,o.side);
 }
 
 function twinDraw(animMove){
   if(!t)return;
   updateTwinStatus();
-  draw($('b2'),t,o.side==='b',(from,to)=>{
+  const commitTwinMove=(from,to,promo)=>{
     if(t.turn()!==o.side)return;
-    const mv=t.move({from,to,promotion:'q'});
+    const mv=t.move({from,to,promotion:promo||'q'});
     if(!mv)return;
     twinArrows=[];
     sound(mv,t);
@@ -861,6 +1166,14 @@ function twinDraw(animMove){
     twinDraw(mv);
     if(t.game_over()){end();return}
     wait();
+  };
+  draw($('b2'),t,o.side==='b',(from,to)=>{
+    if(t.turn()!==o.side)return;
+    if(isPromotionMove(t,from,to)){
+      promptPromotion(t.turn(),code=>commitTwinMove(from,to,code));
+      return;
+    }
+    commitTwinMove(from,to,'q');
   },null,animMove,twinArrows);
 }
 function wait(){clearTimeout(timer);timer=setTimeout(()=>{const mv=bot();twinDraw(mv)},+o.delay)}
@@ -883,9 +1196,14 @@ function bot(){
 function end(){
   stopTwinClock();
   const lost=t.turn()===o.side;
-  setMsgTone('m3Box',t.in_checkmate()?(lost?'is-bad':'is-ok'):'is-hint');
-  $('m3').textContent=t.in_checkmate()?(lost?'Checkmate. The twin got you.':'Checkmate. You win.'):'Draw.';
+  const isMate=t.in_checkmate();
+  setMsgTone('m3Box',isMate?(lost?'is-bad':'is-ok'):'is-hint');
+  $('m3').textContent=isMate?(lost?'Checkmate. The twin got you.':'Checkmate. You win.'):'Draw.';
   updateTwinStatus();
+  setTimeout(()=>{
+    if(isMate){playCueSound(lost?'defeat':'victory');haptic(lost?'error':'solve')}
+    else{playCueSound('draw');haptic('end')}
+  },160);
 }
 $('new').onclick=()=>{
   clearTimeout(timer);
@@ -1224,10 +1542,107 @@ let repoInput=null,updateMsg=null,showModalBtn=null;
 function syncSettingsControls(){if(settingInputs.sound)settingInputs.sound.checked=Boolean(o.sound)}
 
 let piecePreviewEl=null;
+let themeSwatchBtns=new Map();
+let customColorRowEl=null,customLightInput=null,customDarkInput=null,customLightHexEl=null,customDarkHexEl=null;
+
+function syncThemeControls(){
+  const [L,D]=getBoardColors();
+  if(settingInputs.theme)settingInputs.theme.value=o.theme;
+  themeSwatchBtns.forEach((btn,name)=>{
+    btn.setAttribute('aria-pressed',String(name===o.theme));
+    if(name===CUSTOM_THEME_KEY){
+      const cells=btn.querySelectorAll('i');
+      if(cells.length===4){
+        const cl=safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT);
+        const cd=safeHex(o.customDark,DEFAULT_CUSTOM_DARK);
+        cells[0].style.background=cl;cells[1].style.background=cd;
+        cells[2].style.background=cd;cells[3].style.background=cl;
+      }
+    }
+  });
+  if(customColorRowEl)customColorRowEl.hidden=o.theme!==CUSTOM_THEME_KEY;
+  if(customLightInput)customLightInput.value=safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT);
+  if(customDarkInput)customDarkInput.value=safeHex(o.customDark,DEFAULT_CUSTOM_DARK);
+  if(customLightHexEl)customLightHexEl.textContent=safeHex(o.customLight,DEFAULT_CUSTOM_LIGHT).toUpperCase();
+  if(customDarkHexEl)customDarkHexEl.textContent=safeHex(o.customDark,DEFAULT_CUSTOM_DARK).toUpperCase();
+  syncBoardCssVars();
+  return [L,D];
+}
+
+let pieceBrowserEl=null;
+let pieceSetCardBtns=new Map();
+
+function applyBoardTheme(persist){
+  miniSvgCache.clear();
+  syncThemeControls();
+  renderPiecePreview(false);
+  renderPieceBrowser();
+  if(persist)saveStore('opts',o);
+  redraw();
+}
+
+function renderPieceBrowser(){
+  if(!pieceBrowserEl)return;
+  const [L,D]=getBoardColors();
+  const activeSet=safePieceSet(o.pieceSet);
+  const sample=[['w','k'],['b','q'],['w','n'],['b','p']];
+  if(pieceSetCardBtns.size===PIECE_SET_IDS.size){
+    pieceSetCardBtns.forEach((btn,id)=>{
+      btn.setAttribute('aria-pressed',String(id===activeSet));
+      btn.querySelectorAll('.piece-set-mini-cell').forEach((cell,idx)=>{
+        cell.style.background=(idx&1)?D:L;
+      });
+    });
+    return;
+  }
+  pieceBrowserEl.textContent='';
+  pieceSetCardBtns=new Map();
+  PIECE_CATEGORIES.forEach(cat=>{
+    const grp=document.createElement('div');
+    grp.className='piece-cat-group';
+    const lbl=document.createElement('span');
+    lbl.className='piece-cat-label';
+    lbl.textContent=cat.label;
+    const grid=document.createElement('div');
+    grid.className='piece-browser-grid';
+    cat.sets.forEach(s=>{
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='piece-set-card';
+      btn.setAttribute('aria-pressed',String(s.id===activeSet));
+      const mini=document.createElement('span');
+      mini.className='piece-set-mini';
+      mini.setAttribute('aria-hidden','true');
+      mini.innerHTML=sample.map(([c,t],idx)=>{
+        const bg=(idx&1)?D:L;
+        return `<span class="piece-set-mini-cell" style="background:${bg}"><img src="${pieceAssetUrl(s.id,c,t)}" alt="" loading="lazy" decoding="async" draggable="false"></span>`;
+      }).join('');
+      const nameEl=document.createElement('span');
+      nameEl.className='piece-set-name';
+      nameEl.textContent=s.name;
+      btn.append(mini,nameEl);
+      btn.onclick=()=>{
+        o.pieceSet=s.id;
+        saveStore('opts',o);
+        preloadPieceSet(s.id);
+        miniSvgCache.clear();
+        renderPieceBrowser();
+        renderPiecePreview(true);
+        haptic('select');
+        redraw();
+      };
+      pieceSetCardBtns.set(s.id,btn);
+      grid.append(btn);
+    });
+    grp.append(lbl,grid);
+    pieceBrowserEl.append(grp);
+  });
+}
+
 function renderPiecePreview(animate){
   if(!piecePreviewEl)return;
   const setId=safePieceSet(o.pieceSet);
-  const [L,D]=THEMES[o.theme]||THEMES.Classic;
+  const [L,D]=getBoardColors();
   const sample=['k','q','r','b','n','p'];
   piecePreviewEl.innerHTML=sample.map((t,idx)=>{
     const bg=(idx&1)?D:L;
@@ -1245,7 +1660,7 @@ function renderPiecePreview(animate){
 const SETTING_GROUPS=[
   {title:'Appearance',items:[['__theme_static','Theme','static','Always Dark']]},
   {title:'Board & Pieces',items:[
-    ['theme','Board theme',Object.keys(THEMES)],
+    ['theme','Board theme','board_theme'],
     ['pieceSet','Piece set','piece_categories'],
     ['flip','Flip boards'],
     ['coords','Coordinates'],
@@ -1255,7 +1670,8 @@ const SETTING_GROUPS=[
   ]},
   {title:'Motion & Assists',items:[
     ['arrows','Suggestion arrows'],
-    ['anim','Move animations']
+    ['anim','Move animations'],
+    ['haptics','Haptic feedback']
   ]},
   {title:'Sound',items:[
     ['sound','Sound effects'],
@@ -1287,33 +1703,121 @@ function buildSettings(){
       if(opts==='static'){
         const v=document.createElement('span');v.className='setting-static-val';v.textContent=staticVal;
         row.append(v);
-      }else if(opts==='piece_categories'){
+      }else if(opts==='board_theme'){
         const sel=document.createElement('select');
-        sel.setAttribute('aria-label','Piece set');
-        PIECE_CATEGORIES.forEach(cat=>{
-          const og=document.createElement('optgroup');
-          og.label=cat.label;
-          cat.sets.forEach(s=>og.append(new Option(s.name,s.id)));
-          sel.append(og);
-        });
-        sel.value=safePieceSet(o.pieceSet);
+        sel.setAttribute('aria-label','Board theme');
+        THEME_NAMES.forEach(name=>sel.add(new Option(name,name)));
+        sel.value=o.theme;
         sel.onchange=()=>{
-          o.pieceSet=safePieceSet(sel.value);
-          saveStore('opts',o);
-          preloadPieceSet(o.pieceSet);
-          miniSvgCache.clear();
-          renderPiecePreview(true);
-          redraw();
+          o.theme=safeBoardTheme(sel.value);
+          applyBoardTheme(true);
         };
         settingInputs[key]=sel;row.append(sel);
+        card.append(row);
+
+        const grid=document.createElement('div');
+        grid.className='theme-swatch-grid';
+        grid.setAttribute('role','group');
+        grid.setAttribute('aria-label','Board color themes');
+        themeSwatchBtns=new Map();
+        THEME_NAMES.forEach(name=>{
+          const btn=document.createElement('button');
+          btn.type='button';
+          btn.className='theme-swatch-btn';
+          btn.setAttribute('aria-pressed',String(name===o.theme));
+          const [L,D]=name===CUSTOM_THEME_KEY?[o.customLight,o.customDark]:THEMES[name];
+          btn.innerHTML=`<span class="theme-swatch-chip" aria-hidden="true"><i style="background:${L}"></i><i style="background:${D}"></i><i style="background:${D}"></i><i style="background:${L}"></i></span><span class="theme-swatch-name">${name}</span>`;
+          btn.onclick=()=>{
+            o.theme=name;
+            applyBoardTheme(true);
+          };
+          themeSwatchBtns.set(name,btn);
+          grid.append(btn);
+        });
+        card.append(grid);
+
+        customColorRowEl=document.createElement('div');
+        customColorRowEl.className='custom-color-row';
+        customColorRowEl.hidden=o.theme!==CUSTOM_THEME_KEY;
+
+        const makePicker=(lblTxt,initialHex,onUpdate)=>{
+          const pill=document.createElement('label');
+          pill.className='color-picker-pill';
+          const inp=document.createElement('input');
+          inp.type='color';
+          inp.value=initialHex;
+          inp.setAttribute('aria-label',`${lblTxt} square color`);
+          const meta=document.createElement('span');
+          meta.className='color-picker-meta';
+          const lblEl=document.createElement('span');
+          lblEl.className='color-picker-lbl';
+          lblEl.textContent=lblTxt;
+          const hexEl=document.createElement('span');
+          hexEl.className='color-picker-hex';
+          hexEl.textContent=initialHex.toUpperCase();
+          inp.oninput=()=>onUpdate(inp.value,false);
+          inp.onchange=()=>onUpdate(inp.value,true);
+          meta.append(lblEl,hexEl);
+          pill.append(inp,meta);
+          return {pill,inp,hexEl};
+        };
+
+        const lightP=makePicker('Light',o.customLight,(hex,persist)=>{
+          o.customLight=safeHex(hex,DEFAULT_CUSTOM_LIGHT);
+          o.theme=CUSTOM_THEME_KEY;
+          applyBoardTheme(persist);
+        });
+        const darkP=makePicker('Dark',o.customDark,(hex,persist)=>{
+          o.customDark=safeHex(hex,DEFAULT_CUSTOM_DARK);
+          o.theme=CUSTOM_THEME_KEY;
+          applyBoardTheme(persist);
+        });
+        customLightInput=lightP.inp;customLightHexEl=lightP.hexEl;
+        customDarkInput=darkP.inp;customDarkHexEl=darkP.hexEl;
+
+        const resetBtn=document.createElement('button');
+        resetBtn.type='button';
+        resetBtn.className='color-reset-btn';
+        resetBtn.setAttribute('aria-label','Reset custom board colors');
+        resetBtn.title='Reset custom colors';
+        resetBtn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+        resetBtn.onclick=()=>{
+          o.customLight=DEFAULT_CUSTOM_LIGHT;
+          o.customDark=DEFAULT_CUSTOM_DARK;
+          applyBoardTheme(true);
+        };
+
+        customColorRowEl.append(lightP.pill,darkP.pill,resetBtn);
+        card.append(customColorRowEl);
+        syncThemeControls();
+        return;
+      }else if(opts==='piece_categories'){
+        const val=document.createElement('span');
+        val.className='setting-static-val';
+        const curMeta=PIECE_CATEGORIES.flatMap(c=>c.sets).find(s=>s.id===safePieceSet(o.pieceSet));
+        val.textContent=curMeta?curMeta.name:'Cburnett';
+        row.append(val);
         card.append(row);
         piecePreviewEl=document.createElement('div');
         piecePreviewEl.className='piece-preview-strip';
         piecePreviewEl.setAttribute('aria-hidden','true');
         renderPiecePreview(false);
         card.append(piecePreviewEl);
+        pieceBrowserEl=document.createElement('div');
+        pieceBrowserEl.className='piece-browser';
+        pieceBrowserEl.setAttribute('role','group');
+        pieceBrowserEl.setAttribute('aria-label','Piece sets by category');
+        renderPieceBrowser();
+        // Keep top summary label synced when selecting a card
+        pieceBrowserEl.addEventListener('click',()=>{
+          const meta=PIECE_CATEGORIES.flatMap(c=>c.sets).find(s=>s.id===safePieceSet(o.pieceSet));
+          val.textContent=meta?meta.name:'Cburnett';
+        });
+        card.append(pieceBrowserEl);
         return;
       }else if(opts==='sound_packs'){
+        const wrap=document.createElement('div');
+        wrap.className='sound-pack-wrap';
         const sel=document.createElement('select');
         sel.setAttribute('aria-label','Sound pack');
         SOUND_PACKS.forEach(p=>sel.add(new Option(p.name,p.id)));
@@ -1324,7 +1828,23 @@ function buildSettings(){
           preloadSoundPack(o.soundPack);
           if(o.sound)sound({flags:'n'},null);
         };
-        settingInputs[key]=sel;row.append(sel);
+        const previewBtn=document.createElement('button');
+        previewBtn.type='button';
+        previewBtn.className='icon-pill-btn';
+        previewBtn.setAttribute('aria-label','Preview sound pack');
+        previewBtn.title='Preview sound';
+        previewBtn.innerHTML='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>';
+        previewBtn.onclick=e=>{
+          e.preventDefault();
+          e.stopPropagation();
+          if(o.soundPack==='synth'||!playSample('move',1,true)){
+            const prev=o.sound;o.sound=true;sound({flags:'n'},null);o.sound=prev;
+          }
+          setTimeout(()=>{playCueSound('confirm',true)},240);
+        };
+        settingInputs[key]=sel;
+        wrap.append(sel,previewBtn);
+        row.append(wrap);
       }else if(Array.isArray(opts)){
         const sel=document.createElement('select');
         const names={w:'White',b:'Black',150:'Fast',400:'Normal',1200:'Slow'};
@@ -1332,7 +1852,6 @@ function buildSettings(){
         sel.value=o[key];
         sel.onchange=()=>{
           o[key]=sel.value;saveStore('opts',o);
-          if(key==='theme'){miniSvgCache.clear();renderPiecePreview(false)}
           if(key==='side'&&twinReady)$('new').onclick();
           redraw();
         };
@@ -1549,12 +2068,18 @@ window.__cookedUpdateResult=(rawPayload)=>{
 };
 
 window.__cookedHandleBack=()=>{
+  if(promoOpen){closePromoModal();return true}
   if(modalOpen){setModalOpen(false);return true}
   if(activeTab==='openings'&&window.OpeningsLab?.handleBack?.())return true;
   if(activeTab!=='home'){switchTab('home');return true}
   return false;
 };
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modalOpen)setModalOpen(false)});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    if(promoOpen)closePromoModal();
+    else if(modalOpen)setModalOpen(false);
+  }
+});
 
 // Instant first paint: initialize lightweight home counters only, defer heavy tabs & network calls
 stats();

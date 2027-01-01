@@ -5,8 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -86,6 +90,43 @@ class CookedChessBridge(
     @JavascriptInterface
     fun onOverlayStateChanged(open: Boolean) {
         mainHandler.post { onOverlayChanged(open) }
+    }
+
+    @JavascriptInterface
+    fun haptic(kind: String) {
+        if (kind !in ALLOWED_HAPTICS) return
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appContext.getSystemService(Vibrator::class.java)
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = when (kind) {
+                    "select" -> VibrationEffect.createOneShot(10L, 45)
+                    "move" -> VibrationEffect.createOneShot(16L, 80)
+                    "capture" -> VibrationEffect.createOneShot(26L, 145)
+                    "check" -> VibrationEffect.createWaveform(longArrayOf(0, 22, 42, 28), intArrayOf(0, 150, 0, 180), -1)
+                    "solve" -> VibrationEffect.createWaveform(longArrayOf(0, 18, 45, 32), intArrayOf(0, 120, 0, 190), -1)
+                    "error" -> VibrationEffect.createWaveform(longArrayOf(0, 34, 40, 34), intArrayOf(0, 165, 0, 165), -1)
+                    else -> VibrationEffect.createOneShot(22L, 110)
+                }
+                vibrator.vibrate(effect)
+            } else {
+                val ms = when (kind) {
+                    "select" -> 10L
+                    "capture" -> 26L
+                    "check", "solve", "error" -> 36L
+                    else -> 16L
+                }
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(ms)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Haptic feedback unavailable", e)
+        }
     }
 
     @JavascriptInterface
@@ -417,6 +458,7 @@ class CookedChessBridge(
         private const val TAG = "CookedChessBridge"
         const val JS_INTERFACE_NAME = "CookedChessBridge"
         private val ALLOWED_TABS = setOf("cooked", "openings", "roast", "twin", "wrapped", "set")
+        private val ALLOWED_HAPTICS = setOf("select", "move", "capture", "check", "solve", "error", "end")
         private val REQ_ID_REGEX = Regex("^ai_[0-9]{1,9}$")
     }
 }
