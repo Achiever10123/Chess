@@ -35,7 +35,8 @@ class CookedChessBridge(
     private val geminiService: GeminiCoachService,
     private val updateChecker: AppUpdateChecker,
     private val updateNotificationHelper: UpdateNotificationHelper,
-    private val onActiveTabChanged: (String) -> Unit
+    private val onActiveTabChanged: (String) -> Unit,
+    private val onOverlayChanged: (Boolean) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,12 +74,18 @@ class CookedChessBridge(
     }
 
     @JavascriptInterface
+    fun onOverlayStateChanged(open: Boolean) {
+        mainHandler.post { onOverlayChanged(open) }
+    }
+
+    @JavascriptInterface
     fun getAppVersion(): String = BuildConfig.VERSION_NAME
 
     @JavascriptInterface
     fun getUpdateRepo(): String {
         val saved = backupStore.getUpdateRepo()
-        return if (saved.isNotBlank()) saved else BuildConfig.UPDATE_REPO
+        if (saved.isNotBlank()) return saved
+        return BuildConfig.UPDATE_REPO.ifBlank { AppUpdateChecker.DEFAULT_REPO }
     }
 
     @JavascriptInterface
@@ -119,9 +126,12 @@ class CookedChessBridge(
         val repo = getUpdateRepo()
         if (repo.isBlank()) {
             if (!silent) {
-                evalJs(
-                    "window.__cookedUpdateResult?.(${JSONObject.quote("error")}, ${JSONObject.quote("Set your GitHub repo (owner/repo) above to check for updates.")}, '', '', '');"
-                )
+                val payload = JSONObject().apply {
+                    put("status", "error")
+                    put("message", "Set your GitHub repo (owner/repo) above to check for updates.")
+                    put("silent", false)
+                }
+                evalJs("window.__cookedUpdateResult?.(${JSONObject.quote(payload.toString())});")
             }
             return
         }
@@ -136,23 +146,45 @@ class CookedChessBridge(
                     is UpdateCheckResult.UpdateAvailable -> {
                         updateNotificationHelper.notifyIfNewUpdate(result)
                         val msg = "Version ${result.latestVersion} is available (installed: ${result.currentVersion})."
-                        evalJs(
-                            "window.__cookedUpdateResult?.('available', ${JSONObject.quote(msg)}, ${JSONObject.quote(result.latestVersion)}, ${JSONObject.quote(result.releaseUrl)}, ${JSONObject.quote(result.releaseNotes)});"
-                        )
+                        val payload = JSONObject().apply {
+                            put("status", "available")
+                            put("message", msg)
+                            put("version", result.latestVersion)
+                            put("currentVersion", result.currentVersion)
+                            put("url", result.releaseUrl)
+                            put("notes", result.releaseNotes)
+                            put("apkUrl", result.apkDownloadUrl)
+                            put("apkName", result.apkFileName)
+                            put("apkSizeBytes", result.apkSizeBytes)
+                            put("publishedAt", result.publishedAt)
+                            put("repo", repo)
+                            put("silent", silent)
+                        }
+                        evalJs("window.__cookedUpdateResult?.(${JSONObject.quote(payload.toString())});")
                     }
                     is UpdateCheckResult.UpToDate -> {
                         if (!silent) {
                             val msg = "You are up to date (version ${result.currentVersion})."
-                            evalJs(
-                                "window.__cookedUpdateResult?.('up_to_date', ${JSONObject.quote(msg)}, ${JSONObject.quote(result.latestVersion)}, '', '');"
-                            )
+                            val payload = JSONObject().apply {
+                                put("status", "up_to_date")
+                                put("message", msg)
+                                put("version", result.latestVersion)
+                                put("currentVersion", result.currentVersion)
+                                put("repo", repo)
+                                put("silent", false)
+                            }
+                            evalJs("window.__cookedUpdateResult?.(${JSONObject.quote(payload.toString())});")
                         }
                     }
                     is UpdateCheckResult.Error -> {
                         if (!silent) {
-                            evalJs(
-                                "window.__cookedUpdateResult?.('error', ${JSONObject.quote(result.message)}, '', '', '');"
-                            )
+                            val payload = JSONObject().apply {
+                                put("status", "error")
+                                put("message", result.message)
+                                put("repo", repo)
+                                put("silent", false)
+                            }
+                            evalJs("window.__cookedUpdateResult?.(${JSONObject.quote(payload.toString())});")
                         }
                     }
                 }

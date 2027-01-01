@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check with launch intent before UI or Firebase calls.
         configureAppCheck(this, intent)
 
-        val darkBarColor = AndroidColor.parseColor("#13201A")
+        val darkBarColor = AndroidColor.parseColor("#0D1411")
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(darkBarColor),
             navigationBarStyle = SystemBarStyle.dark(darkBarColor)
@@ -173,6 +173,7 @@ private fun CookedChessAppScreen(
     val context = LocalContext.current
     val webViewDesc = stringResource(R.string.webview_content_description)
     var activeTab by remember { mutableStateOf("cooked") }
+    var overlayOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
 
@@ -219,7 +220,8 @@ private fun CookedChessAppScreen(
             geminiService = geminiService,
             updateChecker = updateChecker,
             updateNotificationHelper = updateNotificationHelper,
-            onActiveTabChanged = { tab -> activeTab = tab }
+            onActiveTabChanged = { tab -> activeTab = tab },
+            onOverlayChanged = { open -> overlayOpen = open }
         )
     }
 
@@ -229,15 +231,17 @@ private fun CookedChessAppScreen(
         }
     }
 
-    BackHandler(enabled = activeTab != "cooked") {
+    BackHandler(enabled = activeTab != "cooked" || overlayOpen) {
         val currentWebView = webViewInstance
         if (currentWebView != null) {
             currentWebView.evaluateJavascript("window.__cookedHandleBack?.()") { result ->
                 if (result == "false") {
+                    overlayOpen = false
                     activeTab = "cooked"
                 }
             }
         } else {
+            overlayOpen = false
             activeTab = "cooked"
         }
     }
@@ -259,7 +263,7 @@ private fun CookedChessAppScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(AndroidColor.parseColor("#13201A"))
+                    setBackgroundColor(AndroidColor.parseColor("#0D1411"))
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     isLongClickable = true

@@ -196,8 +196,11 @@ class CookedChessLabRobolectricTest {
         val payload = """{"saved":{"games":{"g1":{"r":"win"}}}}"""
         assertTrue(bridge.copyText(payload))
         assertEquals(payload, bridge.readClipboard())
+        assertEquals("Achiever10123/Chess", AppUpdateChecker.DEFAULT_REPO)
         assertTrue(bridge.setUpdateRepo("Silent/CookedChess"))
         assertEquals("Silent/CookedChess", bridge.getUpdateRepo())
+        assertTrue(bridge.setUpdateRepo(""))
+        assertEquals("Achiever10123/Chess", bridge.getUpdateRepo())
         assertFalse(bridge.setUpdateRepo("invalid repo"))
         assertFalse(bridge.openReleaseUrl("https://evil.example.com/app.apk"))
         bridge.detach()
@@ -227,18 +230,23 @@ class CookedChessLabRobolectricTest {
                     .code(200)
                     .message("OK")
                     .body(
-                        """{"tag_name":"v1.2.0","html_url":"https://github.com/owner/repo/releases/tag/v1.2.0","body":"Faster sync."}"""
+                        """{"tag_name":"v1.2.0","published_at":"2027-01-01T08:00:00Z","html_url":"https://github.com/Achiever10123/Chess/releases/tag/v1.2.0","body":"Faster sync.","assets":[{"name":"cooked-chess-v1.2.0.apk","size":12582912,"browser_download_url":"https://github.com/Achiever10123/Chess/releases/download/v1.2.0/cooked-chess-v1.2.0.apk"},{"name":"evil.apk","size":1,"browser_download_url":"https://evil.example.com/evil.apk"}]}"""
                             .toResponseBody("application/json".toMediaType())
                     )
                     .build()
             }
             .build()
         val checker = AppUpdateChecker(httpClient = availableClient, isOnlineCheck = { true })
-        val available = checker.checkLatestRelease("owner/repo", "1.0")
+        val available = checker.checkLatestRelease("Achiever10123/Chess", "1.0")
         assertTrue(available is UpdateCheckResult.UpdateAvailable)
-        assertEquals("v1.2.0", (available as UpdateCheckResult.UpdateAvailable).latestVersion)
+        val avail = available as UpdateCheckResult.UpdateAvailable
+        assertEquals("v1.2.0", avail.latestVersion)
+        assertEquals("cooked-chess-v1.2.0.apk", avail.apkFileName)
+        assertEquals(12582912L, avail.apkSizeBytes)
+        assertEquals("2027-01-01", avail.publishedAt)
+        assertTrue(avail.apkDownloadUrl.startsWith("https://github.com/Achiever10123/Chess/releases/download/"))
 
-        val upToDate = checker.checkLatestRelease("owner/repo", "1.2.0")
+        val upToDate = checker.checkLatestRelease("Achiever10123/Chess", "1.2.0")
         assertTrue(upToDate is UpdateCheckResult.UpToDate)
 
         val offline = AppUpdateChecker(isOnlineCheck = { false })
@@ -276,12 +284,17 @@ class CookedChessLabRobolectricTest {
         assertTrue(html.contains("""id="a2""""))
         assertTrue(html.contains("""id="hint""""))
         assertTrue(html.contains("""id="suggest""""))
+        assertTrue(html.contains("""id="updateModal""""))
+        assertTrue(html.contains("""id="modalDownloadBtn""""))
+        assertTrue(html.contains("""id="headerSoundBtn""""))
+        assertTrue(html.contains("""id="highlights""""))
 
         val appJs = context.assets.open("www/app.js").bufferedReader().use { it.readText() }
         assertFalse(appJs.contains("window.claude"))
         assertFalse(appJs.contains("AIza"))
         assertTrue(appJs.contains("You coach a beginner rated about 500."))
         assertTrue(appJs.contains("CookedChessBridge"))
+        assertTrue(appJs.contains("Achiever10123/Chess"))
         assertTrue(appJs.contains("drawArrows"))
         assertTrue(appJs.contains("animatePieceMove"))
         assertTrue(appJs.contains("findSuggestedMove"))
@@ -291,11 +304,12 @@ class CookedChessLabRobolectricTest {
         assertTrue(appJs.contains("bandpass"))
         assertTrue(appJs.contains("woodHit"))
         assertTrue(appJs.contains("playSelectSound"))
+        assertTrue(appJs.contains("showUpdateModal"))
 
         val css = context.assets.open("www/style.css").bufferedReader().use { it.readText() }
-        assertTrue(css.contains("position:fixed"))
-        assertTrue(css.contains("bottom:0"))
-        assertTrue(css.contains("repeat(5,minmax(0,104px))"))
+        assertTrue(css.contains("position: fixed") || css.contains("position:fixed"))
+        assertTrue(css.contains("bottom: 0") || css.contains("bottom:0"))
+        assertTrue(css.contains("repeat(5, minmax(0, 104px))") || css.contains("repeat(5,minmax(0,104px))"))
         assertTrue(html.indexOf("""id="nav"""") > html.indexOf("</main>"))
         assertFalse(html.contains("\u2014"))
         assertFalse(appJs.contains("\u2014"))

@@ -23,7 +23,11 @@ sealed interface UpdateCheckResult {
         val currentVersion: String,
         val latestVersion: String,
         val releaseUrl: String,
-        val releaseNotes: String
+        val releaseNotes: String,
+        val apkDownloadUrl: String = "",
+        val apkFileName: String = "",
+        val apkSizeBytes: Long = 0L,
+        val publishedAt: String = ""
     ) : UpdateCheckResult
 
     data class UpToDate(
@@ -98,13 +102,40 @@ class AppUpdateChecker(
                 .trim()
                 .replace("\r\n", "\n")
                 .take(MAX_NOTES_CHARS)
+            val publishedAt = json.optString("published_at")
+                .trim()
+                .take(10)
+                .takeIf { ISO_DATE_REGEX.matches(it) }
+                .orEmpty()
+
+            var apkUrl = ""
+            var apkName = ""
+            var apkSize = 0L
+            val assets = json.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name").trim()
+                    val dlUrl = asset.optString("browser_download_url").trim()
+                    if (name.lowercase(Locale.ROOT).endsWith(".apk") && isAllowedReleaseUrl(dlUrl)) {
+                        apkUrl = dlUrl
+                        apkName = name.take(120)
+                        apkSize = asset.optLong("size", 0L).coerceAtLeast(0L)
+                        break
+                    }
+                }
+            }
 
             if (isNewerVersion(tagName, currentVersion)) {
                 UpdateCheckResult.UpdateAvailable(
                     currentVersion = currentVersion,
                     latestVersion = tagName,
                     releaseUrl = htmlUrl,
-                    releaseNotes = notes
+                    releaseNotes = notes,
+                    apkDownloadUrl = apkUrl,
+                    apkFileName = apkName,
+                    apkSizeBytes = apkSize,
+                    publishedAt = publishedAt
                 )
             } else {
                 UpdateCheckResult.UpToDate(
@@ -134,10 +165,12 @@ class AppUpdateChecker(
         private const val GITHUB_API_BASE = "https://api.github.com"
         private const val GITHUB_HOST = "github.com"
         private const val USER_AGENT = "CookedChessLab/1.0 (Android; contact: silentzy97@gmail.com)"
+        const val DEFAULT_REPO = "Achiever10123/Chess"
         private const val MAX_RESPONSE_CHARS = 512 * 1024
-        private const val MAX_NOTES_CHARS = 320
+        private const val MAX_NOTES_CHARS = 640
         val REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
         private val VERSION_PART_REGEX = Regex("\\d+")
+        private val ISO_DATE_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
         fun isValidRepo(repo: String): Boolean = REPO_REGEX.matches(repo.trim())
 

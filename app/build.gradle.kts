@@ -19,7 +19,7 @@ android {
     val rawUpdateRepo = (project.findProperty("UPDATE_REPO") as String?)
       ?.trim()
       ?.takeIf { Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(it) }
-      ?: ""
+      ?: "Achiever10123/Chess"
 
     applicationId = "com.aistudio.cookedchess.kqvxmz"
     minSdk = 24
