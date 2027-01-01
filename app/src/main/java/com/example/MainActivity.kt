@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -273,6 +274,16 @@ private fun CookedChessAppScreen(
                                     ?: ctx.getString(R.string.error_webview_load)
                                 onInitialPageReady()
                             }
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: RenderProcessGoneDetail
+                        ): Boolean {
+                            Log.w(TAG, "WebView renderer exited (didCrash=${detail.didCrash()})")
+                            loadError = ctx.getString(R.string.error_webview_load)
+                            onInitialPageReady()
+                            return true
                         }
                     }
 
