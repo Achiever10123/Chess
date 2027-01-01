@@ -5,4 +5,8 @@
     <string name="error_webview_load">Could not load local chess assets.</string>
     <string name="action_retry">Retry</string>
     <string name="status_loading">Loading Cooked Chess Lab...</string>
+    <string name="update_notification_channel_name">App updates</string>
+    <string name="update_notification_channel_desc">Notifies you once when a new release is available on GitHub</string>
+    <string name="update_notification_title">Update available: %1$s</string>
+    <string name="update_notification_default_text">Tap to open the latest release on GitHub.</string>
 </resources>

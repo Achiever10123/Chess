@@ -22,6 +22,14 @@ function saveStore(key,value){
 }
 
 const tabs={cooked:'Cooked',roast:'Roast',twin:'Evil twin',wrapped:'Wrapped',set:'Settings'};
+const tabShort={cooked:'Cooked',roast:'Roast',twin:'Twin',wrapped:'Wrapped',set:'Settings'};
+const tabIcons={
+  cooked:'<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3z"/><path d="M9.5 12.2l1.9 1.9 3.6-3.8"/>',
+  roast:'<path d="M12 2.5c2.2 3.1 6.5 5.4 6.5 10.2A6.5 6.5 0 0 1 5.5 12.7c0-2.1 1.1-4.1 2.7-5.5-.1 1.5.5 2.7 1.6 3.2.2-2.8 1-5.4 2.2-7.9z"/>',
+  twin:'<circle cx="9" cy="8.5" r="2.8"/><path d="M4 19c0-2.8 2.2-5 5-5s5 2.2 5 5"/><circle cx="16.5" cy="9.5" r="2.3"/><path d="M14.5 14.3c.6-.2 1.3-.3 2-.3 2.5 0 4.5 2 4.5 4.5"/>',
+  wrapped:'<path d="M4 20h16"/><rect x="5.5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15.5" y="10" width="3" height="8" rx="1"/>',
+  set:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.41 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
+};
 let activeTab='cooked';
 const navButtons={};
 function switchTab(k){
@@ -32,8 +40,12 @@ function switchTab(k){
 }
 for(const k in tabs){
   const b=document.createElement('button');
-  b.textContent=tabs[k];
+  b.type='button';
+  b.setAttribute('role','tab');
+  b.setAttribute('aria-controls',k);
+  b.setAttribute('aria-label',tabs[k]);
   b.setAttribute('aria-selected',String(k==='cooked'));
+  b.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${tabIcons[k]}</svg><span>${tabShort[k]}</span>`;
   b.onclick=()=>switchTab(k);
   navButtons[k]=b;
   $('nav').append(b);
@@ -151,7 +163,14 @@ function draw(el,game,flip,onMove,sel,animMove,customArrows){
     if(o.check&&p&&p.type==='k'&&p.color===game.turn()&&game.in_check())b.classList.add('chk');
     if(o.coords){const add=(c,x)=>{const s=document.createElement('small');s.className=c;s.textContent=x;b.append(s)};if(i%8===0)add('rk',r);if(i>55)add('fl','abcdefgh'[f])}
     b.setAttribute('aria-label',sq+(p?' '+p.color+p.type:''));
-    b.onclick=()=>{if(to.includes(sq))onMove(sel,sq);else draw(el,game,flip,onMove,p&&p.color===game.turn()?sq:null,null,customArrows)};
+    b.onclick=()=>{
+      if(to.includes(sq)){onMove(sel,sq)}
+      else{
+        const nextSel=p&&p.color===game.turn()?sq:null;
+        if(nextSel&&nextSel!==sel)playSelectSound();
+        draw(el,game,flip,onMove,nextSel,null,customArrows);
+      }
+    };
     frag.append(b);
   }
   el.textContent='';
@@ -209,9 +228,144 @@ function findSuggestedMove(game,mode){
   }
   return best;
 }
-let ac;
-function sound(m,game){if(!o.sound||!m)return;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();const notes=game.in_checkmate()?[523,659,784,1047]:game.in_check()?[880,880]:m.captured?[220,150]:[420];
-notes.forEach((hz,k)=>{const a=ac.createOscillator(),v=ac.createGain(),at=ac.currentTime+k*.09;a.type='triangle';a.frequency.value=hz;v.gain.setValueAtTime(o.volume/300+.001,at);v.gain.exponentialRampToValueAtTime(.001,at+.08);a.connect(v).connect(ac.destination);a.start(at);a.stop(at+.09)})}catch(e){}}
+// Realistic offline wooden Staunton chess sound synthesis via Web Audio API
+let ac=null,noiseBuf=null;
+function ensureAudio(){
+  if(typeof window==='undefined')return null;
+  const Ctx=window.AudioContext||window.webkitAudioContext;
+  if(!Ctx)return null;
+  if(!ac)ac=new Ctx();
+  if(ac.state==='suspended')ac.resume().catch(()=>{});
+  if(!noiseBuf){
+    const len=Math.floor(ac.sampleRate*0.25);
+    noiseBuf=ac.createBuffer(1,len,ac.sampleRate);
+    const data=noiseBuf.getChannelData(0);
+    for(let i=0;i<len;i++)data[i]=Math.random()*2-1;
+  }
+  return ac;
+}
+function volScale(){
+  const v=Math.max(0,Math.min(100,Number(o.volume)||0))/100;
+  return v*v;
+}
+function woodHit(ctx,at,cfg){
+  const v=cfg.gain;
+  if(v<=0.0008)return;
+  // Warm hollow wooden body resonance
+  const body=ctx.createOscillator();
+  const bodyG=ctx.createGain();
+  body.type='triangle';
+  body.frequency.setValueAtTime(cfg.bodyHz,at);
+  body.frequency.exponentialRampToValueAtTime(Math.max(45,cfg.bodyEndHz),at+cfg.bodyDur);
+  bodyG.gain.setValueAtTime(0.0001,at);
+  bodyG.gain.linearRampToValueAtTime(v*0.72,at+0.002);
+  bodyG.gain.exponentialRampToValueAtTime(0.0001,at+cfg.bodyDur+0.012);
+  body.connect(bodyG).connect(ctx.destination);
+  body.start(at);
+  body.stop(at+cfg.bodyDur+0.018);
+
+  // Short tactile wood-on-wood transient click via cached bandpass noise
+  if(noiseBuf){
+    const src=ctx.createBufferSource();
+    src.buffer=noiseBuf;
+    const bp=ctx.createBiquadFilter();
+    bp.type='bandpass';
+    bp.frequency.setValueAtTime(cfg.clickHz,at);
+    bp.Q.setValueAtTime(cfg.clickQ,at);
+    const ng=ctx.createGain();
+    ng.gain.setValueAtTime(0.0001,at);
+    ng.gain.linearRampToValueAtTime(v*cfg.clickGain,at+0.0012);
+    ng.gain.exponentialRampToValueAtTime(0.0001,at+cfg.clickDur);
+    src.connect(bp).connect(ng).connect(ctx.destination);
+    src.start(at,Math.random()*0.15,cfg.clickDur+0.015);
+  }
+
+  // Subtle low felt/table thump for captures and weighted drops
+  if(cfg.thudGain&&cfg.thudGain>0){
+    const thud=ctx.createOscillator();
+    const tg=ctx.createGain();
+    thud.type='sine';
+    thud.frequency.setValueAtTime(98,at);
+    thud.frequency.exponentialRampToValueAtTime(52,at+0.065);
+    tg.gain.setValueAtTime(0.0001,at);
+    tg.gain.linearRampToValueAtTime(v*cfg.thudGain,at+0.002);
+    tg.gain.exponentialRampToValueAtTime(0.0001,at+0.072);
+    thud.connect(tg).connect(ctx.destination);
+    thud.start(at);
+    thud.stop(at+0.08);
+  }
+}
+function playSelectSound(){
+  if(!o.sound)return;
+  const vol=volScale();
+  if(vol<=0.001)return;
+  try{
+    const ctx=ensureAudio();
+    if(!ctx)return;
+    woodHit(ctx,ctx.currentTime,{gain:vol*0.14,bodyHz:340,bodyEndHz:180,bodyDur:0.025,clickHz:2100,clickQ:2.6,clickGain:0.55,clickDur:0.014,thudGain:0});
+  }catch(e){}
+}
+function sound(m,game){
+  if(!o.sound||!m)return;
+  const vol=volScale();
+  if(vol<=0.001)return;
+  try{
+    const ctx=ensureAudio();
+    if(!ctx)return;
+    const t0=ctx.currentTime;
+    const jitter=0.94+Math.random()*0.12;
+    const isMate=Boolean(game&&game.in_checkmate&&game.in_checkmate());
+    const isCheck=Boolean(game&&game.in_check&&game.in_check());
+    const isCastle=Boolean(m.flags&&(m.flags.includes('k')||m.flags.includes('q')));
+    const isCap=Boolean(m.captured);
+    const isPromo=Boolean(m.promotion);
+
+    if(isCastle){
+      // King drop then rook drop
+      woodHit(ctx,t0,{gain:vol*0.72,bodyHz:215*jitter,bodyEndHz:98,bodyDur:0.052,clickHz:1450*jitter,clickQ:2.0,clickGain:0.85,clickDur:0.024,thudGain:0.32});
+      woodHit(ctx,t0+0.115,{gain:vol*0.64,bodyHz:195*jitter,bodyEndHz:90,bodyDur:0.048,clickHz:1320*jitter,clickQ:2.1,clickGain:0.78,clickDur:0.022,thudGain:0.28});
+    }else if(isCap){
+      // Crisp piece-on-piece strike followed by heavier weighted landing
+      woodHit(ctx,t0,{gain:vol*0.68,bodyHz:265*jitter,bodyEndHz:112,bodyDur:0.036,clickHz:2250*jitter,clickQ:1.8,clickGain:1.05,clickDur:0.022,thudGain:0.18});
+      woodHit(ctx,t0+0.046,{gain:vol*0.86,bodyHz:175*jitter,bodyEndHz:74,bodyDur:0.062,clickHz:1220*jitter,clickQ:1.9,clickGain:0.9,clickDur:0.026,thudGain:0.46});
+    }else{
+      // Classic wooden move knock with delicate settle micro-bounce
+      woodHit(ctx,t0,{gain:vol*0.76,bodyHz:225*jitter,bodyEndHz:96,bodyDur:0.05,clickHz:1520*jitter,clickQ:2.1,clickGain:0.88,clickDur:0.022,thudGain:0.3});
+      woodHit(ctx,t0+0.026,{gain:vol*0.18,bodyHz:285*jitter,bodyEndHz:150,bodyDur:0.022,clickHz:1880*jitter,clickQ:2.8,clickGain:0.45,clickDur:0.012,thudGain:0});
+    }
+
+    if(isPromo){
+      [523.25,659.25].forEach((hz,idx)=>{
+        const osc=ctx.createOscillator(),g=ctx.createGain(),at=t0+0.09+idx*0.065;
+        osc.type='sine';osc.frequency.setValueAtTime(hz,at);
+        g.gain.setValueAtTime(0.0001,at);g.gain.linearRampToValueAtTime(vol*0.18,at+0.008);
+        g.gain.exponentialRampToValueAtTime(0.0001,at+0.18);
+        osc.connect(g).connect(ctx.destination);osc.start(at);osc.stop(at+0.2);
+      });
+    }
+
+    if(isMate){
+      // Firm final slam and warm resolved wooden chime chord
+      woodHit(ctx,t0+0.02,{gain:vol*0.52,bodyHz:140,bodyEndHz:62,bodyDur:0.09,clickHz:980,clickQ:1.6,clickGain:0.65,clickDur:0.03,thudGain:0.55});
+      [293.66,369.99,440,587.33].forEach((hz,idx)=>{
+        const osc=ctx.createOscillator(),g=ctx.createGain(),at=t0+0.11+idx*0.055;
+        osc.type='sine';osc.frequency.setValueAtTime(hz,at);
+        g.gain.setValueAtTime(0.0001,at);g.gain.linearRampToValueAtTime(vol*0.16,at+0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001,at+0.58);
+        osc.connect(g).connect(ctx.destination);osc.start(at);osc.stop(at+0.62);
+      });
+    }else if(isCheck){
+      // Subtle hollow woody alert ring
+      [587.33,440].forEach((hz,idx)=>{
+        const osc=ctx.createOscillator(),g=ctx.createGain(),at=t0+0.075+idx*0.07;
+        osc.type='triangle';osc.frequency.setValueAtTime(hz,at);
+        g.gain.setValueAtTime(0.0001,at);g.gain.linearRampToValueAtTime(vol*0.13,at+0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001,at+0.16);
+        osc.connect(g).connect(ctx.destination);osc.start(at);osc.stop(at+0.18);
+      });
+    }
+  }catch(e){}
+}
 
 const P=[
 ['Dec 30. You’re Black. Stop the mate.','e4 e5 Bc4 Bc5 Qf3 Nf6 Nc3 b6 Nd5 Nxd5 Bxd5','safe'],
@@ -507,7 +661,7 @@ for(const[key,label,opts]of[['theme','Board style',Object.keys(THEMES)],['style'
   if(Array.isArray(opts))for(const v of opts){const names={w:'White',b:'Black',150:'Fast',400:'Normal',1200:'Slow'};c.add(new Option(names[v]||v,v))}
   else c.type=opts||'checkbox';
   if(c.type==='checkbox')c.checked=o[key];else c.value=o[key];
-  c.onchange=()=>{o[key]=c.type==='checkbox'?c.checked:c.value;saveStore('opts',o);if(key==='side')$('new').onclick();redraw()};
+  c.onchange=()=>{o[key]=c.type==='checkbox'?c.checked:c.value;saveStore('opts',o);if(key==='sound'&&o.sound)sound({flags:'n'},null);if(key==='volume'&&o.sound)sound({flags:'n'},null);if(key==='side')$('new').onclick();redraw()};
   l.append(c);
   $('set').append(l);
 }

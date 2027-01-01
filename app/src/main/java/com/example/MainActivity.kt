@@ -1,7 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
@@ -20,8 +22,10 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewAssetLoader
@@ -67,6 +73,7 @@ import com.example.data.AppUpdateChecker
 import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
 import com.example.data.NativeBackupStore
+import com.example.data.UpdateNotificationHelper
 import com.example.ui.theme.CookedChessLabTheme
 
 class MainActivity : ComponentActivity() {
@@ -96,6 +103,9 @@ class MainActivity : ComponentActivity() {
         val syncRepo = ChessComSyncRepository(applicationContext)
         val geminiService = GeminiCoachService(applicationContext)
         val updateChecker = AppUpdateChecker(applicationContext)
+        val updateNotificationHelper = UpdateNotificationHelper(applicationContext, backupStore).also {
+            it.ensureChannel()
+        }
 
         setContent {
             CookedChessLabTheme {
@@ -104,6 +114,7 @@ class MainActivity : ComponentActivity() {
                     syncRepo = syncRepo,
                     geminiService = geminiService,
                     updateChecker = updateChecker,
+                    updateNotificationHelper = updateNotificationHelper,
                     onWebViewCreated = { webView, bridge ->
                         webViewRef = webView
                         bridgeRef = bridge
@@ -155,6 +166,7 @@ private fun CookedChessAppScreen(
     syncRepo: ChessComSyncRepository,
     geminiService: GeminiCoachService,
     updateChecker: AppUpdateChecker,
+    updateNotificationHelper: UpdateNotificationHelper,
     onWebViewCreated: (WebView, CookedChessBridge) -> Unit,
     onInitialPageReady: () -> Unit
 ) {
@@ -164,6 +176,27 @@ private fun CookedChessAppScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            updateNotificationHelper.ensureChannel()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !backupStore.hasAskedNotificationPermission() &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            backupStore.markNotificationPermissionAsked()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val assetLoader = remember(context) {
         WebViewAssetLoader.Builder()
             .setDomain(MainActivity.APP_ASSET_HOST)
@@ -171,13 +204,21 @@ private fun CookedChessAppScreen(
             .build()
     }
 
-    val bridge = remember(context, backupStore, syncRepo, geminiService, updateChecker) {
+    val bridge = remember(
+        context,
+        backupStore,
+        syncRepo,
+        geminiService,
+        updateChecker,
+        updateNotificationHelper
+    ) {
         CookedChessBridge(
             context = context,
             backupStore = backupStore,
             syncRepo = syncRepo,
             geminiService = geminiService,
             updateChecker = updateChecker,
+            updateNotificationHelper = updateNotificationHelper,
             onActiveTabChanged = { tab -> activeTab = tab }
         )
     }

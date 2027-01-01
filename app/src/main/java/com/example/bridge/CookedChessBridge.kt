@@ -18,6 +18,7 @@ import com.example.data.GeminiCoachService
 import com.example.data.NativeBackupStore
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
+import com.example.data.UpdateNotificationHelper
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class CookedChessBridge(
     private val syncRepo: ChessComSyncRepository,
     private val geminiService: GeminiCoachService,
     private val updateChecker: AppUpdateChecker,
+    private val updateNotificationHelper: UpdateNotificationHelper,
     private val onActiveTabChanged: (String) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -132,6 +134,7 @@ class CookedChessBridge(
                 )
                 when (result) {
                     is UpdateCheckResult.UpdateAvailable -> {
+                        updateNotificationHelper.notifyIfNewUpdate(result)
                         val msg = "Version ${result.latestVersion} is available (installed: ${result.currentVersion})."
                         evalJs(
                             "window.__cookedUpdateResult?.('available', ${JSONObject.quote(msg)}, ${JSONObject.quote(result.latestVersion)}, ${JSONObject.quote(result.releaseUrl)}, ${JSONObject.quote(result.releaseNotes)});"

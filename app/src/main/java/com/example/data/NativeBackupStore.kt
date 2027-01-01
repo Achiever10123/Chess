@@ -77,6 +77,20 @@ class NativeBackupStore(
 
     fun getUpdateRepo(): String = prefs.getString(KEY_UPDATE_REPO, "").orEmpty()
 
+    fun saveLastNotifiedVersion(version: String) {
+        prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, version.trim()).apply()
+    }
+
+    fun getLastNotifiedVersion(): String =
+        prefs.getString(KEY_LAST_NOTIFIED_VERSION, "").orEmpty()
+
+    fun markNotificationPermissionAsked() {
+        prefs.edit().putBoolean(KEY_NOTIF_PROMPT_ASKED, true).apply()
+    }
+
+    fun hasAskedNotificationPermission(): Boolean =
+        prefs.getBoolean(KEY_NOTIF_PROMPT_ASKED, false)
+
     private fun fileFor(key: String): File = File(backupDir, "$key.json")
 
     private fun readFromDisk(key: String): String? {
@@ -113,6 +127,8 @@ class NativeBackupStore(
         private const val PREFS_NAME = "cooked_chess_prefs"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_UPDATE_REPO = "update_repo"
+        private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
+        private const val KEY_NOTIF_PROMPT_ASKED = "notif_prompt_asked"
         private const val MAX_PAYLOAD_BYTES = 5 * 1024 * 1024
         val ALLOWED_KEYS = setOf("opts", "lab", "games")
     }

@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.bridge.CookedChessBridge
@@ -9,6 +10,7 @@ import com.example.data.GeminiCoachService
 import com.example.data.NativeBackupStore
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
+import com.example.data.UpdateNotificationHelper
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
@@ -24,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -180,12 +183,14 @@ class CookedChessLabRobolectricTest {
     @Test
     fun `bridge clipboard copy and read round trip backup JSON`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = NativeBackupStore(context)
         val bridge = CookedChessBridge(
             context = context,
-            backupStore = NativeBackupStore(context),
+            backupStore = store,
             syncRepo = ChessComSyncRepository(isOnlineCheck = { false }),
             geminiService = GeminiCoachService(isOnlineCheck = { false }),
             updateChecker = AppUpdateChecker(isOnlineCheck = { false }),
+            updateNotificationHelper = UpdateNotificationHelper(context, store, canPostCheck = { false }),
             onActiveTabChanged = {}
         )
         val payload = """{"saved":{"games":{"g1":{"r":"win"}}}}"""
@@ -281,5 +286,62 @@ class CookedChessLabRobolectricTest {
         assertTrue(appJs.contains("animatePieceMove"))
         assertTrue(appJs.contains("findSuggestedMove"))
         assertTrue(appJs.contains("piece-layer"))
+        assertTrue(appJs.contains("tabIcons"))
+        assertTrue(appJs.contains("createBuffer"))
+        assertTrue(appJs.contains("bandpass"))
+        assertTrue(appJs.contains("woodHit"))
+        assertTrue(appJs.contains("playSelectSound"))
+
+        val css = context.assets.open("www/style.css").bufferedReader().use { it.readText() }
+        assertTrue(css.contains("position:fixed"))
+        assertTrue(css.contains("bottom:0"))
+        assertTrue(css.contains("repeat(5,minmax(0,104px))"))
+        assertTrue(html.indexOf("""id="nav"""") > html.indexOf("</main>"))
+        assertFalse(html.contains("\u2014"))
+        assertFalse(appJs.contains("\u2014"))
+        assertFalse(css.contains("\u2014"))
+    }
+
+    @Test
+    fun `update notification posts once per version and blocks unsafe URLs`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = NativeBackupStore(context)
+        store.saveLastNotifiedVersion("")
+        val helper = UpdateNotificationHelper(context, store, canPostCheck = { true })
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val shadowNm = Shadows.shadowOf(nm)
+
+        val unsafe = UpdateCheckResult.UpdateAvailable(
+            currentVersion = "1.0",
+            latestVersion = "v2.0.0",
+            releaseUrl = "https://evil.example.com/app.apk",
+            releaseNotes = "Bad link"
+        )
+        assertFalse(helper.notifyIfNewUpdate(unsafe))
+        assertEquals(0, shadowNm.size())
+
+        val v11 = UpdateCheckResult.UpdateAvailable(
+            currentVersion = "1.0",
+            latestVersion = "v1.1.0",
+            releaseUrl = "https://github.com/owner/repo/releases/tag/v1.1.0",
+            releaseNotes = "Real wood sounds and bottom nav."
+        )
+        assertTrue(helper.notifyIfNewUpdate(v11))
+        assertEquals(1, shadowNm.size())
+        assertEquals("v1.1.0", store.getLastNotifiedVersion())
+
+        // Repeat check for the same version must not re-notify
+        assertFalse(helper.notifyIfNewUpdate(v11))
+
+        // A newer version must notify again
+        val v12 = v11.copy(latestVersion = "v1.2.0")
+        assertTrue(helper.notifyIfNewUpdate(v12))
+        assertEquals("v1.2.0", store.getLastNotifiedVersion())
+
+        // Missing permission must skip notification and not record version
+        val noPermHelper = UpdateNotificationHelper(context, store, canPostCheck = { false })
+        val v13 = v11.copy(latestVersion = "v1.3.0")
+        assertFalse(noPermHelper.notifyIfNewUpdate(v13))
+        assertEquals("v1.2.0", store.getLastNotifiedVersion())
     }
 }
