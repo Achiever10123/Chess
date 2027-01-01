@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check with launch intent before UI or Firebase calls.
         configureAppCheck(this, intent)
 
-        val darkBarColor = AndroidColor.parseColor("#0D1411")
+        val darkBarColor = AndroidColor.parseColor("#111315")
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(darkBarColor),
             navigationBarStyle = SystemBarStyle.dark(darkBarColor)
@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val APP_ASSET_HOST = "appassets.androidplatform.net"
         const val START_URL = "https://$APP_ASSET_HOST/assets/www/index.html"
-        private const val SPLASH_MAX_HOLD_MS = 1_500L
+        private const val SPLASH_MAX_HOLD_MS = 600L
     }
 }
 
@@ -179,7 +179,7 @@ private fun CookedChessAppScreen(
 ) {
     val context = LocalContext.current
     val webViewDesc = stringResource(R.string.webview_content_description)
-    var activeTab by remember { mutableStateOf("cooked") }
+    var activeTab by remember { mutableStateOf("home") }
     var overlayOpen by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
@@ -240,18 +240,18 @@ private fun CookedChessAppScreen(
         }
     }
 
-    BackHandler(enabled = activeTab != "cooked" || overlayOpen) {
+    BackHandler(enabled = activeTab != "home" || overlayOpen) {
         val currentWebView = webViewInstance
         if (currentWebView != null) {
             currentWebView.evaluateJavascript("window.__cookedHandleBack?.()") { result ->
                 if (result == "false") {
                     overlayOpen = false
-                    activeTab = "cooked"
+                    activeTab = "home"
                 }
             }
         } else {
             overlayOpen = false
-            activeTab = "cooked"
+            activeTab = "home"
         }
     }
 
@@ -272,7 +272,8 @@ private fun CookedChessAppScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(AndroidColor.parseColor("#0D1411"))
+                    setBackgroundColor(AndroidColor.parseColor("#111315"))
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false
                     isLongClickable = true
@@ -376,6 +377,12 @@ private fun configureHardenedSettings(settings: WebSettings) {
     settings.loadWithOverviewMode = true
     settings.builtInZoomControls = false
     settings.displayZoomControls = false
+
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.OFF_SCREEN_PRERASTER) &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+    ) {
+        WebSettingsCompat.setOffscreenPreRaster(settings, true)
+    }
 
     if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q

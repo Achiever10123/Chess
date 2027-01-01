@@ -274,10 +274,27 @@
     return wrap;
   }
 
+  const previewCache=new Map();
+  let catalogDirty=true;
+  let lastThemeKey='';
+
+  function getPreviewGame(op){
+    let cached=previewCache.get(op.id);
+    if(!cached){
+      cached=buildGameAtPly(op,Math.min(6,op.moves.length)).game;
+      previewCache.set(op.id,cached);
+    }
+    return cached;
+  }
+
   function renderCatalog(){
     const host=deps.$('openingsList');
     if(!host)return;
-    host.textContent='';
+    const themeKey=typeof deps.getThemeKey==='function'?deps.getThemeKey():'';
+    if(themeKey!==lastThemeKey){
+      lastThemeKey=themeKey;
+      catalogDirty=true;
+    }
     const q=searchQ.trim().toLowerCase();
     const list=OPENINGS.filter(op=>{
       if(filterCat!=='All'&&op.cat!==filterCat)return false;
@@ -285,14 +302,18 @@
       return true;
     });
 
+    const frag=document.createDocumentFragment();
     if(!list.length){
       const empty=document.createElement('div');
-      empty.className='glass-card';
+      empty.className='surface-box';
       const p=document.createElement('p');
       p.className='msg msg-compact';
-      p.textContent='No openings match that filter. Try clearing the search box.';
+      p.textContent='No openings match that filter.';
       empty.append(p);
-      host.append(empty);
+      frag.append(empty);
+      host.textContent='';
+      host.append(frag);
+      catalogDirty=false;
       return;
     }
 
@@ -300,6 +321,20 @@
       const card=document.createElement('button');
       card.type='button';
       card.className='opening-card';
+
+      const head=document.createElement('div');
+      head.className='opening-card-head';
+
+      if(typeof deps.renderMiniBoard==='function'){
+        const thumb=document.createElement('div');
+        thumb.className='mini-board-thumb';
+        thumb.setAttribute('aria-hidden','true');
+        thumb.innerHTML=deps.renderMiniBoard(getPreviewGame(op),op.side==='b');
+        head.append(thumb);
+      }
+
+      const meta=document.createElement('div');
+      meta.className='opening-card-meta';
 
       const top=document.createElement('div');
       top.className='opening-card-top';
@@ -315,23 +350,28 @@
 
       const chip=document.createElement('span');
       const isDone=Boolean(mastered[op.id]);
-      chip.className='mode-badge '+(isDone?'':'is-gold');
+      chip.className='tag'+(isDone?' is-accent':op.level==='Sharp'?' is-hot':'');
       chip.textContent=isDone?'Practiced':op.level;
-      if(op.level==='Sharp'&&!isDone)chip.className='mode-badge is-hot';
       top.append(left,chip);
 
       const sum=document.createElement('p');
       sum.className='opening-summary';
       sum.textContent=op.summary;
 
+      meta.append(top,sum);
+      head.append(meta);
+
       const linePreview=document.createElement('div');
       linePreview.className='opening-line-preview';
       linePreview.textContent=formatLinePreview(op.moves.slice(0,6));
 
-      card.append(top,sum,buildWdlBar(op.stats,false),linePreview);
+      card.append(head,buildWdlBar(op.stats,false),linePreview);
       card.onclick=()=>openDetail(op,'explore');
-      host.append(card);
+      frag.append(card);
     });
+    host.textContent='';
+    host.append(frag);
+    catalogDirty=false;
   }
 
   function formatLinePreview(movePairs){
@@ -418,6 +458,7 @@
         if(ply>=op.moves.length){
           practiceDone=true;
           mastered[op.id]=true;
+          catalogDirty=true;
           saveMastered();
           setOpMsg(`Mastered ${op.name}. ${note}`,'is-ok');
           renderBoardAndInfo(mv);
@@ -466,6 +507,7 @@
       if(ply>=activeOpening.moves.length){
         practiceDone=true;
         mastered[activeOpening.id]=true;
+        catalogDirty=true;
         saveMastered();
         setOpMsg(`Line complete! You finished ${activeOpening.name}.`,'is-ok');
       }else{
@@ -527,7 +569,8 @@
     activeOpening=null;
     deps.$('openingsDetail').hidden=true;
     deps.$('openingsCatalog').hidden=false;
-    renderCatalog();
+    const themeKey=typeof deps.getThemeKey==='function'?deps.getThemeKey():'';
+    if(catalogDirty||themeKey!==lastThemeKey){renderCatalog()}
   }
 
   function stepNext(){
@@ -609,7 +652,7 @@
     deps.$('opFlipBtn').onclick=()=>{practiceFlip=!practiceFlip;renderBoardAndInfo(null)};
     deps.$('opRestartBtn').onclick=()=>setMode('practice');
 
-    renderCatalog();
+    catalogDirty=true;
   }
 
   function handleBack(){
@@ -619,7 +662,10 @@
 
   function onTabActivated(){
     if(activeOpening){renderBoardAndInfo(null)}
-    else{renderCatalog()}
+    else{
+      const themeKey=typeof deps.getThemeKey==='function'?deps.getThemeKey():'';
+      if(catalogDirty||themeKey!==lastThemeKey){renderCatalog()}
+    }
   }
 
   window.OpeningsLab={init,handleBack,onTabActivated,OPENINGS};

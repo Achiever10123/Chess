@@ -5,10 +5,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
 private val CookedDarkColorScheme = darkColorScheme(
-    primary = ChessAccentCoral,
+    primary = ChessAccentEmerald,
     onPrimary = ChessBgDark,
-    secondary = ChessFeltDark,
-    onSecondary = ChessInkDark,
+    secondary = ChessAccentGold,
+    onSecondary = ChessBgDark,
     tertiary = ChessFeltLight,
     background = ChessBgDark,
     onBackground = ChessInkDark,

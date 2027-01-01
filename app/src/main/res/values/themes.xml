@@ -10,7 +10,7 @@
 
     <style name="Theme.CookedChessLab.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/chess_splash_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_original</item>
         <item name="postSplashScreenTheme">@style/Theme.CookedChessLab</item>
     </style>
 </resources>

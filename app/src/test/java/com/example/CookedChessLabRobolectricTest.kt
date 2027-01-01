@@ -282,6 +282,12 @@ class CookedChessLabRobolectricTest {
 
         val html = context.assets.open("www/index.html").bufferedReader().use { it.readText() }
         assertTrue(html.contains("""data-theme="dark""""))
+        assertTrue(html.contains("""id="home""""))
+        assertTrue(html.contains("""id="homeStartBtn""""))
+        assertTrue(html.contains("""id="puzzleList""""))
+        assertTrue(html.contains("""id="roastChecklist""""))
+        assertTrue(html.contains("""id="wrappedProgressChart""""))
+        assertTrue(html.contains("""id="twinClock""""))
         assertTrue(html.contains("""id="a1""""))
         assertTrue(html.contains("""id="a2""""))
         assertTrue(html.contains("""id="a3""""))
@@ -292,6 +298,7 @@ class CookedChessLabRobolectricTest {
         assertTrue(html.contains("""id="updateModal""""))
         assertTrue(html.contains("""id="modalDownloadBtn""""))
         assertTrue(html.contains("""id="headerSoundBtn""""))
+        assertTrue(html.contains("""id="headerSettingsBtn""""))
         assertTrue(html.contains("""id="highlights""""))
 
         val appJs = context.assets.open("www/app.js").bufferedReader().use { it.readText() }
@@ -304,6 +311,8 @@ class CookedChessLabRobolectricTest {
         assertTrue(appJs.contains("drawArrows"))
         assertTrue(appJs.contains("animatePieceMove"))
         assertTrue(appJs.contains("findSuggestedMove"))
+        assertTrue(appJs.contains("renderMiniBoard"))
+        assertTrue(appJs.contains("renderProgressChart"))
         assertTrue(appJs.contains("piece-layer"))
         assertTrue(appJs.contains("tabIcons"))
         assertTrue(appJs.contains("createBuffer"))
@@ -323,12 +332,63 @@ class CookedChessLabRobolectricTest {
         val css = context.assets.open("www/style.css").bufferedReader().use { it.readText() }
         assertTrue(css.contains("position: fixed") || css.contains("position:fixed"))
         assertTrue(css.contains("bottom: 0") || css.contains("bottom:0"))
-        assertTrue(css.contains("repeat(6, minmax(0, 88px))") || css.contains("repeat(6,minmax(0,88px))"))
+        assertTrue(css.contains("repeat(5, minmax(0, 96px))") || css.contains("repeat(5,minmax(0,96px))"))
         assertTrue(html.indexOf("""id="nav"""") > html.indexOf("</main>"))
         assertFalse(html.contains("\u2014"))
         assertFalse(appJs.contains("\u2014"))
         assertFalse(openingsJs.contains("\u2014"))
         assertFalse(css.contains("\u2014"))
+
+        // Verify minimal text-free update modal keeps versions, progress bar, and buttons
+        assertFalse(html.contains("""id="updateModalTitle""""))
+        assertFalse(html.contains("""id="modalNotes""""))
+        assertFalse(html.contains("""id="modalMeta""""))
+        assertFalse(html.contains("""id="modalDownloadHint""""))
+        assertFalse(html.contains("""id="modalDlStatus""""))
+        assertFalse(html.contains("""id="modalDlBytes""""))
+        assertTrue(html.contains("""id="modalCurrentVer""""))
+        assertTrue(html.contains("""id="modalLatestVer""""))
+        assertTrue(html.contains("""id="modalReleaseBtn""""))
+        assertTrue(html.contains("""id="modalLaterBtn""""))
+        assertTrue(html.contains("""id="closeUpdateModal""""))
+
+        // Verify categorized piece sets and sound packs replace legacy 2D/3D settings
+        assertTrue(appJs.contains("PIECE_CATEGORIES"))
+        assertTrue(appJs.contains("SOUND_PACKS"))
+        assertTrue(appJs.contains("piece-preview-strip"))
+        assertTrue(appJs.contains("safePieceSet"))
+        assertTrue(appJs.contains("safeSoundPack"))
+        assertFalse(appJs.contains("'Piece style',['3D','2D']"))
+        assertTrue(css.contains("width: 90%"))
+        assertTrue(css.contains("modalCardIn"))
+        assertTrue(css.contains("panelIn"))
+        assertTrue(appJs.contains("""width="9" height="9""""))
+
+        // Verify all 14 curated Lichess SVG sets are bundled offline (12 SVGs each, no scripts)
+        val expectedSets = listOf(
+            "cburnett", "merida", "alpha", "staunty",
+            "maestro", "cardinal", "kosal", "california",
+            "tatiana", "dubrovny", "leipzig",
+            "pixel", "horsey", "anarcandy"
+        )
+        val expectedPieces = listOf("wP", "wN", "wB", "wR", "wQ", "wK", "bP", "bN", "bB", "bR", "bQ", "bK")
+        for (setId in expectedSets) {
+            for (piece in expectedPieces) {
+                val svg = context.assets.open("www/assets/pieces/$setId/$piece.svg").bufferedReader().use { it.readText() }
+                assertTrue("Missing <svg in $setId/$piece.svg", svg.contains("<svg"))
+                assertFalse("Unsafe <script in $setId/$piece.svg", svg.contains("<script", ignoreCase = true))
+            }
+        }
+
+        // Verify bundled sound packs exist offline and are non-empty
+        for (file in listOf("Move.mp3", "Capture.mp3", "Select.mp3", "Confirmation.mp3", "Error.mp3")) {
+            val bytes = context.assets.open("www/assets/sounds/standard/$file").use { it.readBytes() }
+            assertTrue("Empty standard/$file", bytes.size > 500)
+        }
+        for (file in listOf("Move.mp3", "Capture.mp3", "Check.mp3", "Victory.mp3", "Defeat.mp3", "Draw.mp3")) {
+            val bytes = context.assets.open("www/assets/sounds/woodland/$file").use { it.readBytes() }
+            assertTrue("Empty woodland/$file", bytes.size > 500)
+        }
     }
 
     @Test

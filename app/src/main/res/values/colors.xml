@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="chess_bg_dark">#FF0D1411</color>
-    <color name="chess_splash_bg">#FF0F1814</color>
-    <color name="chess_card_dark">#FF141E1A</color>
-    <color name="chess_ink_dark">#FFEFF5F1</color>
-    <color name="chess_accent_coral">#FFFF7A5C</color>
+    <color name="chess_bg_dark">#FF111315</color>
+    <color name="chess_splash_bg">#FF141F19</color>
+    <color name="chess_card_dark">#FF191C1F</color>
+    <color name="chess_ink_dark">#FFF2F4F6</color>
+    <color name="chess_accent_coral">#FFE5604D</color>
 </resources>
