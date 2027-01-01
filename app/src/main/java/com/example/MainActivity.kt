@@ -72,6 +72,7 @@ import com.example.bridge.CookedChessBridge
 import com.example.data.AppUpdateChecker
 import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
+import com.example.data.InAppApkDownloader
 import com.example.data.NativeBackupStore
 import com.example.data.UpdateNotificationHelper
 import com.example.ui.theme.CookedChessLabTheme
@@ -106,6 +107,9 @@ class MainActivity : ComponentActivity() {
         val updateNotificationHelper = UpdateNotificationHelper(applicationContext, backupStore).also {
             it.ensureChannel()
         }
+        val apkDownloader = InAppApkDownloader(applicationContext).also {
+            it.cleanupStaleFiles()
+        }
 
         setContent {
             CookedChessLabTheme {
@@ -115,6 +119,7 @@ class MainActivity : ComponentActivity() {
                     geminiService = geminiService,
                     updateChecker = updateChecker,
                     updateNotificationHelper = updateNotificationHelper,
+                    apkDownloader = apkDownloader,
                     onWebViewCreated = { webView, bridge ->
                         webViewRef = webView
                         bridgeRef = bridge
@@ -131,6 +136,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         webViewRef?.onResume()
+        bridgeRef?.notifyInstallPermissionChanged()
     }
 
     override fun onPause() {
@@ -167,6 +173,7 @@ private fun CookedChessAppScreen(
     geminiService: GeminiCoachService,
     updateChecker: AppUpdateChecker,
     updateNotificationHelper: UpdateNotificationHelper,
+    apkDownloader: InAppApkDownloader,
     onWebViewCreated: (WebView, CookedChessBridge) -> Unit,
     onInitialPageReady: () -> Unit
 ) {
@@ -211,7 +218,8 @@ private fun CookedChessAppScreen(
         syncRepo,
         geminiService,
         updateChecker,
-        updateNotificationHelper
+        updateNotificationHelper,
+        apkDownloader
     ) {
         CookedChessBridge(
             context = context,
@@ -220,6 +228,7 @@ private fun CookedChessAppScreen(
             geminiService = geminiService,
             updateChecker = updateChecker,
             updateNotificationHelper = updateNotificationHelper,
+            apkDownloader = apkDownloader,
             onActiveTabChanged = { tab -> activeTab = tab },
             onOverlayChanged = { open -> overlayOpen = open }
         )

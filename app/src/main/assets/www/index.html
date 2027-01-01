@@ -27,10 +27,12 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 20h10"/>
-          <path d="M8.5 17h7l-1.1-5.6 2.1-1.9-1.9-3.6-2.8-1.4-2.3 1.4-1.2 2.4 2.1 1.4L8.5 17z"/>
-          <circle cx="11.8" cy="7.2" r=".7" fill="currentColor" stroke="none"/>
+        <svg viewBox="0 0 48 48" fill="none">
+          <circle cx="24" cy="24" r="20" fill="#16251f" stroke="#e4a84b" stroke-width="2.2"/>
+          <path d="M16 33h16c.8 0 1.4-.6 1.4-1.4 0-1-.7-1.8-1.7-2l-1.7-.4c.8-3 .7-7-.8-10.7-1.5-3.7-4.5-6.2-8.2-7.1l-.5-1.5c-.2-.4-.6-.5-1-.3l-1.8 1.4-1.5-.9c-.3-.2-.7 0-.8.4l-.2 2.5-3 3.9c-.4.5-.4 1.2 0 1.7l1.8 1.8c.6.6 1.5.7 2.2.3l3.4-2c.2 1.7-.8 3.4-2.5 5.1-1.5 1.5-2.2 3.4-2.2 5.7-1 .2-1.7 1-1.7 2 0 .8.6 1.4 1.4 1.4z" fill="#eed9b0"/>
+          <rect x="14.5" y="34.5" width="19" height="2.4" rx="1.2" fill="#e4a84b"/>
+          <circle cx="19" cy="14.6" r="1" fill="#111c17"/>
+          <path d="M32 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="#3cc47c"/>
         </svg>
       </div>
       <div class="brand-text">
@@ -146,6 +148,147 @@
       </button>
     </div>
     <p id="score" class="sr-only"></p>
+  </section>
+
+  <section id="openings" class="panel" role="tabpanel" aria-label="Chess openings explorer" hidden>
+    <div id="openingsCatalog">
+      <div class="section-head">
+        <div>
+          <h1 class="hero-title">Openings</h1>
+          <p class="hero-sub">Explore popular lines, reference win/loss stats, and practice moves.</p>
+        </div>
+      </div>
+
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+        </svg>
+        <input id="openingsSearch" type="search" placeholder="Search opening or ECO (e.g. Sicilian, C50)" aria-label="Search openings">
+      </div>
+
+      <div class="filter-bar" id="openingsFilterBar" aria-label="Filter openings by first move"></div>
+
+      <p class="stats-note">Reference database win / draw / loss ratios across aggregate games.</p>
+      <div id="openingsList" class="openings-list"></div>
+    </div>
+
+    <div id="openingsDetail" hidden>
+      <div class="op-detail-top">
+        <button type="button" class="btn-chip" id="opBackBtn" aria-label="Back to openings list">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"/>
+          </svg>
+          <span>All openings</span>
+        </button>
+        <span class="eco-badge" id="opDetailEco">C50</span>
+      </div>
+
+      <div class="op-detail-head">
+        <h2 class="hero-title op-title" id="opDetailName">Italian Game</h2>
+        <p class="hero-sub" id="opDetailSummary"></p>
+      </div>
+
+      <div class="glass-card op-stats-card">
+        <div class="card-bar">
+          <span class="card-label">Reference win / draw / loss</span>
+        </div>
+        <div id="opDetailStats"></div>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="Opening mode">
+        <button type="button" id="opModeExplore" role="tab" aria-selected="true">Explore</button>
+        <button type="button" id="opModePractice" role="tab" aria-selected="false">Practice</button>
+      </div>
+
+      <div class="board-status">
+        <div class="turn-pill">
+          <span class="turn-dot" id="opTurnDot"></span>
+          <span id="opTurnText">White to move</span>
+        </div>
+        <span class="muted-meta" id="opPlyMeta">Move 0 / 8</span>
+      </div>
+
+      <div class="board-frame">
+        <div class="board-wrap">
+          <div class="board" id="b3"></div>
+          <svg class="board-arrows" id="a3" viewBox="0 0 800 800" aria-hidden="true"></svg>
+        </div>
+      </div>
+
+      <div class="ply-strip" id="opMoveStrip" aria-label="Opening moves"></div>
+
+      <div class="coach-msg" id="mOpBox">
+        <span class="coach-badge is-gold" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+        </span>
+        <p class="msg" id="mOp" aria-live="polite"></p>
+      </div>
+
+      <div class="action-dock is-quad" id="opExploreControls">
+        <button type="button" class="btn btn-secondary" id="opStartBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 18l-6-6 6-6"/><path d="M8 6v12"/>
+          </svg>
+          <span>Start</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="opPrevBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"/>
+          </svg>
+          <span>Prev</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="opPlayBtn" aria-label="Auto play">
+          <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true">
+            <polygon points="7 4 19 12 7 20 7 4"/>
+          </svg>
+          <span>Play</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="opNextBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6"/>
+          </svg>
+          <span>Next</span>
+        </button>
+      </div>
+
+      <div class="action-dock" id="opPracticeControls" hidden>
+        <button type="button" class="btn btn-primary" id="opHintBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18h6"/><path d="M10 22h4"/>
+            <path d="M12 2a7 7 0 0 0-4 12.7c.7.5 1 1.3 1 2.1V17h6v-.2c0-.8.3-1.6 1-2.1A7 7 0 0 0 12 2z"/>
+          </svg>
+          <span>Hint</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="opFlipBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>
+          </svg>
+          <span>Flip</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="opRestartBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+          </svg>
+          <span>Restart</span>
+        </button>
+      </div>
+
+      <div class="glass-card trap-card">
+        <div class="card-bar">
+          <span class="card-label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 9v4"/><path d="M12 17h.01"/>
+              <path d="M10.3 3.9L2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
+            </svg>
+            <span>Watch out</span>
+          </span>
+        </div>
+        <p class="msg msg-compact" id="opTrapText"></p>
+      </div>
+    </div>
   </section>
 
   <section id="roast" class="panel" role="tabpanel" aria-label="Roast my game" hidden>
@@ -345,14 +488,25 @@
       <p id="modalNotes" class="modal-notes"></p>
     </div>
 
-    <p class="modal-hint" id="modalDownloadHint">Tap below to download the verified APK through your browser from GitHub Releases.</p>
+    <div class="modal-download-box" id="modalDownloadBox" hidden>
+      <div class="dl-head">
+        <span id="modalDlStatus">Downloading update...</span>
+        <span id="modalDlPercent">0%</span>
+      </div>
+      <div class="dl-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="modalDlTrack">
+        <div class="dl-fill" id="modalDlFill"></div>
+      </div>
+      <span class="dl-bytes" id="modalDlBytes">0 MB</span>
+    </div>
+
+    <p class="modal-hint" id="modalDownloadHint">Downloads and verifies the APK directly inside Cooked Chess Lab.</p>
 
     <div class="modal-actions">
       <button type="button" class="btn btn-primary btn-full" id="modalDownloadBtn">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M12 3v12"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/>
         </svg>
-        <span id="modalDownloadLabel">Download APK</span>
+        <span id="modalDownloadLabel">Download update</span>
       </button>
       <div class="modal-sub-actions">
         <button type="button" class="btn btn-secondary" id="modalReleaseBtn">View on GitHub</button>
@@ -363,6 +517,7 @@
 </div>
 
 <script src="chess.js"></script>
+<script src="openings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

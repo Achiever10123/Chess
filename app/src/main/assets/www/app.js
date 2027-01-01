@@ -33,13 +33,14 @@ const ICONS={
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
   alert:'<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+  openings:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   soundOn:'<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.6a9 9 0 0 1 0 12.8"/>',
   soundOff:'<path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/>'
 };
 
-const tabs={cooked:'Cooked',roast:'Roast',twin:'Evil twin',wrapped:'Wrapped',set:'Settings'};
-const tabShort={cooked:'Cooked',roast:'Roast',twin:'Twin',wrapped:'Wrapped',set:'Settings'};
-const tabIcons={cooked:ICONS.cooked,roast:ICONS.roast,twin:ICONS.twin,wrapped:ICONS.wrapped,set:ICONS.set};
+const tabs={cooked:'Cooked',openings:'Openings',roast:'Roast',twin:'Evil twin',wrapped:'Wrapped',set:'Settings'};
+const tabShort={cooked:'Cooked',openings:'Openings',roast:'Roast',twin:'Twin',wrapped:'Wrapped',set:'Settings'};
+const tabIcons={cooked:ICONS.cooked,openings:ICONS.openings,roast:ICONS.roast,twin:ICONS.twin,wrapped:ICONS.wrapped,set:ICONS.set};
 let activeTab='cooked';
 const navButtons={};
 
@@ -50,6 +51,7 @@ function switchTab(k){
     $(j).hidden=j!==k;
     navButtons[j].setAttribute('aria-selected',String(j===k));
   }
+  if(k==='openings')window.OpeningsLab?.onTabActivated?.();
   try{bridge?.onTabChanged(k)}catch(e){}
 }
 
@@ -299,7 +301,7 @@ function buildArrowMarkup(arrow,flip){
 }
 
 function drawArrows(boardEl,arrows,flip){
-  const svg=boardEl?.id==='b1'?$('a1'):boardEl?.id==='b2'?$('a2'):null;
+  const svg=boardEl?.id==='b1'?$('a1'):boardEl?.id==='b2'?$('a2'):boardEl?.id==='b3'?$('a3'):null;
   if(!svg)return;
   if(!o.arrows||!arrows||!arrows.length){svg.innerHTML='';return}
   svg.innerHTML=arrows.map(a=>buildArrowMarkup(a,flip)).join('');
@@ -830,7 +832,7 @@ sync();
 setInterval(sync,9e5);
 
 // Grouped Settings UI
-const redraw=()=>{load();twinDraw();show()};
+const redraw=()=>{load();twinDraw();show();window.OpeningsLab?.onTabActivated?.()};
 const settingInputs={};
 function syncSettingsControls(){
   if(settingInputs.sound)settingInputs.sound.checked=Boolean(o.sound);
@@ -987,6 +989,76 @@ function openReleaseUrl(url){
   }
 }
 
+let dlState='idle'; // 'idle' | 'downloading' | 'completed' | 'needs_permission' | 'error'
+
+function updateDownloadUi(opts){
+  const box=$('modalDownloadBox');
+  const btn=$('modalDownloadBtn');
+  const lbl=$('modalDownloadLabel');
+  const hint=$('modalDownloadHint');
+  const fill=$('modalDlFill');
+  const pctEl=$('modalDlPercent');
+  const statusEl=$('modalDlStatus');
+  const bytesEl=$('modalDlBytes');
+  const track=$('modalDlTrack');
+  const hasApk=Boolean(latestUpdate?.apkUrl);
+
+  box.classList.remove('is-error');
+  btn.className='btn btn-primary btn-full';
+
+  if(dlState==='downloading'){
+    box.hidden=false;
+    const pct=Math.max(0,Math.min(100,Number(opts?.percent)||0));
+    fill.style.width=pct+'%';
+    pctEl.textContent=pct+'%';
+    track.setAttribute('aria-valuenow',String(pct));
+    statusEl.textContent=opts?.message||'Downloading update...';
+    const doneTxt=formatBytes(opts?.downloadedBytes)||'0 KB';
+    const totalTxt=formatBytes(opts?.totalBytes)||formatBytes(latestUpdate?.apkSizeBytes);
+    bytesEl.textContent=totalTxt?`${doneTxt} / ${totalTxt}`:doneTxt;
+    btn.className='btn btn-secondary btn-full';
+    lbl.textContent='Cancel download';
+    hint.textContent='Keep the app open while the update downloads.';
+  }else if(dlState==='completed'){
+    box.hidden=false;
+    fill.style.width='100%';
+    pctEl.textContent='100%';
+    track.setAttribute('aria-valuenow','100');
+    statusEl.textContent='Download complete';
+    bytesEl.textContent=formatBytes(opts?.totalBytes||latestUpdate?.apkSizeBytes)||'Verified APK ready';
+    lbl.textContent='Install update';
+    hint.textContent='Tap Install update to open the Android installer.';
+  }else if(dlState==='needs_permission'){
+    box.hidden=false;
+    fill.style.width='100%';
+    pctEl.textContent='100%';
+    track.setAttribute('aria-valuenow','100');
+    statusEl.textContent='Permission needed to install';
+    bytesEl.textContent=formatBytes(opts?.totalBytes||latestUpdate?.apkSizeBytes)||'APK downloaded';
+    lbl.textContent='Allow & Install';
+    hint.textContent='Enable "Install unknown apps" for Cooked Chess Lab, then return to install.';
+  }else if(dlState==='error'){
+    box.hidden=false;
+    box.classList.add('is-error');
+    fill.style.width='0%';
+    pctEl.textContent='Error';
+    track.setAttribute('aria-valuenow','0');
+    statusEl.textContent=opts?.message||'Download failed';
+    bytesEl.textContent='Check your connection or open the release on GitHub.';
+    lbl.textContent='Retry download';
+    hint.textContent='You can retry downloading in-app or open the release page directly.';
+  }else{
+    box.hidden=true;
+    fill.style.width='0%';
+    pctEl.textContent='0%';
+    track.setAttribute('aria-valuenow','0');
+    lbl.textContent=hasApk?'Download update':'Open release';
+    hint.textContent=hasApk
+      ?'Downloads the verified APK directly inside Cooked Chess Lab.'
+      :'Opens the verified GitHub release page for this version.';
+  }
+}
+
 function showUpdateModal(){
   if(!latestUpdate)return;
   $('updateModalTitle').textContent='Version '+latestUpdate.version;
@@ -1001,20 +1073,59 @@ function showUpdateModal(){
   addMeta(latestUpdate.publishedAt?'Released '+latestUpdate.publishedAt:'');
 
   $('modalNotes').textContent=latestUpdate.notes||'A newer build is available on GitHub Releases.';
-  const hasApk=Boolean(latestUpdate.apkUrl);
-  $('modalDownloadLabel').textContent=hasApk?'Download APK':'Open release';
-  $('modalDownloadHint').textContent=hasApk
-    ?'Starts downloading the verified APK from GitHub Releases in your browser.'
-    :'Opens the verified GitHub release page so you can download the latest build.';
+  if(dlState!=='downloading'&&dlState!=='completed'&&dlState!=='needs_permission'){
+    dlState='idle';
+  }
+  updateDownloadUi();
   setModalOpen(true);
 }
+
+window.__cookedDownloadProgress=(raw)=>{
+  let data=null;
+  if(typeof raw==='string'){try{data=JSON.parse(raw)}catch(e){return}}
+  else if(raw&&typeof raw==='object'){data=raw}
+  if(!data)return;
+  if(data.state==='cancelled'){
+    dlState='idle';
+    updateDownloadUi();
+    return;
+  }
+  dlState=data.state||'idle';
+  updateDownloadUi(data);
+};
+
+window.__cookedInstallPermChanged=(allowed)=>{
+  if(dlState==='needs_permission'&&allowed){
+    dlState='completed';
+    updateDownloadUi({totalBytes:latestUpdate?.apkSizeBytes});
+  }
+};
 
 $('closeUpdateModal').onclick=()=>setModalOpen(false);
 $('modalLaterBtn').onclick=()=>setModalOpen(false);
 $('updateModal').onclick=e=>{if(e.target===$('updateModal'))setModalOpen(false)};
 $('modalDownloadBtn').onclick=()=>{
   if(!latestUpdate)return;
-  openReleaseUrl(latestUpdate.apkUrl||latestUpdate.url);
+  if(dlState==='downloading'){
+    bridge?.cancelUpdateDownload?.();
+    return;
+  }
+  if(dlState==='completed'){
+    const ok=bridge?.installDownloadedApk?.();
+    if(!ok){dlState='error';updateDownloadUi({message:'Could not launch installer.'})}
+    return;
+  }
+  if(dlState==='needs_permission'){
+    bridge?.openInstallPermissionSettings?.();
+    return;
+  }
+  if(latestUpdate.apkUrl&&bridge&&typeof bridge.downloadUpdateApk==='function'){
+    dlState='downloading';
+    updateDownloadUi({percent:0,downloadedBytes:0,totalBytes:latestUpdate.apkSizeBytes,message:'Starting download...'});
+    bridge.downloadUpdateApk(latestUpdate.apkUrl,Number(latestUpdate.apkSizeBytes)||0);
+  }else{
+    openReleaseUrl(latestUpdate.apkUrl||latestUpdate.url);
+  }
 };
 $('modalReleaseBtn').onclick=()=>{
   if(!latestUpdate)return;
@@ -1076,6 +1187,7 @@ window.__cookedUpdateResult=(rawPayload)=>{
 
 window.__cookedHandleBack=()=>{
   if(modalOpen){setModalOpen(false);return true}
+  if(activeTab==='openings'&&window.OpeningsLab?.handleBack?.())return true;
   if(activeTab!=='cooked'){switchTab('cooked');return true}
   return false;
 };
@@ -1088,4 +1200,5 @@ if(bridge&&typeof bridge.checkForUpdate==='function'){
   triggerUpdateCheck(true);
 }
 
+window.OpeningsLab?.init({$,draw,sound});
 load();stats();$('new').onclick();

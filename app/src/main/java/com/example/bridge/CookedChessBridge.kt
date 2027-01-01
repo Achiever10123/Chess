@@ -15,6 +15,8 @@ import com.example.data.AiResult
 import com.example.data.AppUpdateChecker
 import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
+import com.example.data.ApkDownloadResult
+import com.example.data.InAppApkDownloader
 import com.example.data.NativeBackupStore
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
@@ -35,6 +37,7 @@ class CookedChessBridge(
     private val geminiService: GeminiCoachService,
     private val updateChecker: AppUpdateChecker,
     private val updateNotificationHelper: UpdateNotificationHelper,
+    private val apkDownloader: InAppApkDownloader = InAppApkDownloader(context),
     private val onActiveTabChanged: (String) -> Unit,
     private val onOverlayChanged: (Boolean) -> Unit = {}
 ) {
@@ -45,9 +48,15 @@ class CookedChessBridge(
     private var syncJob: Job? = null
     private var aiJob: Job? = null
     private var updateJob: Job? = null
+    private var downloadJob: Job? = null
 
     fun attachWebView(webView: WebView) {
         webViewRef = WeakReference(webView)
+    }
+
+    fun notifyInstallPermissionChanged() {
+        val allowed = apkDownloader.canRequestPackageInstalls()
+        evalJs("window.__cookedInstallPermChanged?.($allowed);")
     }
 
     fun detach() {
@@ -55,6 +64,7 @@ class CookedChessBridge(
         syncJob?.cancel()
         aiJob?.cancel()
         updateJob?.cancel()
+        downloadJob?.cancel()
         scope.cancel()
     }
 
@@ -119,6 +129,122 @@ class CookedChessBridge(
             Log.e(TAG, "Failed opening release URL", e)
             false
         }
+    }
+
+    @JavascriptInterface
+    fun canInstallPackages(): Boolean = apkDownloader.canRequestPackageInstalls()
+
+    @JavascriptInterface
+    fun openInstallPermissionSettings(): Boolean = apkDownloader.openInstallPermissionSettings()
+
+    @JavascriptInterface
+    fun installDownloadedApk(): Boolean {
+        if (!apkDownloader.canRequestPackageInstalls()) {
+            return apkDownloader.openInstallPermissionSettings()
+        }
+        val apk = apkDownloader.getDownloadedApk() ?: return false
+        return apkDownloader.launchInstaller(apk)
+    }
+
+    @JavascriptInterface
+    fun cancelUpdateDownload() {
+        mainHandler.post {
+            downloadJob?.cancel()
+            downloadJob = null
+            apkDownloader.cleanupStaleFiles()
+            sendDownloadEvent(
+                JSONObject().apply {
+                    put("state", "cancelled")
+                    put("percent", 0)
+                    put("message", "Download cancelled.")
+                }
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun downloadUpdateApk(url: String, expectedSizeBytes: Double) {
+        if (!InAppApkDownloader.isAllowedDownloadUrl(url)) {
+            sendDownloadEvent(
+                JSONObject().apply {
+                    put("state", "error")
+                    put("message", "Download link failed security validation.")
+                }
+            )
+            return
+        }
+        val safeExpectedSize = if (expectedSizeBytes.isFinite() && expectedSizeBytes > 0.0) {
+            expectedSizeBytes.toLong()
+        } else {
+            0L
+        }
+        mainHandler.post {
+            downloadJob?.cancel()
+            sendDownloadEvent(
+                JSONObject().apply {
+                    put("state", "downloading")
+                    put("percent", 0)
+                    put("downloadedBytes", 0L)
+                    put("totalBytes", safeExpectedSize)
+                    put("message", "Starting download...")
+                }
+            )
+            downloadJob = scope.launch {
+                val result = apkDownloader.downloadApk(
+                    rawUrl = url,
+                    expectedTotalBytes = safeExpectedSize,
+                    onProgress = { progress ->
+                        sendDownloadEvent(
+                            JSONObject().apply {
+                                put("state", "downloading")
+                                put("percent", progress.percent)
+                                put("downloadedBytes", progress.downloadedBytes)
+                                put("totalBytes", progress.totalBytes)
+                                put("message", "Downloading update...")
+                            }
+                        )
+                    }
+                )
+                downloadJob = null
+                when (result) {
+                    is ApkDownloadResult.Success -> {
+                        val canInstall = apkDownloader.canRequestPackageInstalls()
+                        sendDownloadEvent(
+                            JSONObject().apply {
+                                put("state", if (canInstall) "completed" else "needs_permission")
+                                put("percent", 100)
+                                put("downloadedBytes", result.bytesWritten)
+                                put("totalBytes", result.bytesWritten)
+                                put(
+                                    "message",
+                                    if (canInstall) {
+                                        "Download complete. Ready to install."
+                                    } else {
+                                        "Download complete. Enable \"Install unknown apps\" for Cooked Chess Lab to finish installing."
+                                    }
+                                )
+                            }
+                        )
+                        if (canInstall) {
+                            apkDownloader.launchInstaller(result.apkFile)
+                        }
+                    }
+                    is ApkDownloadResult.Error -> {
+                        sendDownloadEvent(
+                            JSONObject().apply {
+                                put("state", "error")
+                                put("percent", 0)
+                                put("message", result.message)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sendDownloadEvent(payload: JSONObject) {
+        evalJs("window.__cookedDownloadProgress?.(${JSONObject.quote(payload.toString())});")
     }
 
     @JavascriptInterface
@@ -290,7 +416,7 @@ class CookedChessBridge(
     companion object {
         private const val TAG = "CookedChessBridge"
         const val JS_INTERFACE_NAME = "CookedChessBridge"
-        private val ALLOWED_TABS = setOf("cooked", "roast", "twin", "wrapped", "set")
+        private val ALLOWED_TABS = setOf("cooked", "openings", "roast", "twin", "wrapped", "set")
         private val REQ_ID_REGEX = Regex("^ai_[0-9]{1,9}$")
     }
 }

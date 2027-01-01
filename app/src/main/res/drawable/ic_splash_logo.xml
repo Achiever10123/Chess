@@ -1,8 +1,100 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="168dp"
-        android:height="168dp"
-        android:drawable="@drawable/cooked_chess_icon_1798776462549"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Outer soft halo ring inside Android 12+ splash safe zone (circle radius ~80dp from center 144,144) -->
+    <path
+        android:pathData="M144,72 A72,72 0 1,1 143.99,72 Z"
+        android:fillColor="#16251F" />
+
+    <!-- Subtle gold outer bevel ring -->
+    <path
+        android:pathData="M144,72 A72,72 0 1,1 143.99,72 Z"
+        android:strokeWidth="3.2"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="88"
+                android:startY="82"
+                android:endX="200"
+                android:endY="206"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFF3CA7B" />
+                <item android:offset="0.5" android:color="#FFE4A84B" />
+                <item android:offset="1" android:color="#FF9D6B24" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner dark emerald recessed disc -->
+    <path
+        android:pathData="M144,79 A65,65 0 1,1 143.99,79 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="100"
+                android:startY="84"
+                android:endX="188"
+                android:endY="204"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF1E3229" />
+                <item android:offset="1" android:color="#FF0E1613" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle geometric chessboard motif inside the medallion -->
+    <path
+        android:fillColor="#264035"
+        android:fillAlpha="0.55"
+        android:pathData="M108,158h18v18h-18z M144,158h18v18h-18z M126,140h18v18h-18z M162,140h18v18h-18z" />
+
+    <!-- Fine inner hairline ring -->
+    <path
+        android:pathData="M144,85 A59,59 0 1,1 143.99,85 Z"
+        android:strokeWidth="1"
+        android:strokeColor="#38E4A84B"
+        android:fillColor="#00000000" />
+
+    <!-- Sculpted bold chess knight silhouette (crisp geometric curves) -->
+    <path
+        android:pathData="M112,184 L176,184 C179,184 181,182 181,179 C181,175 178,172 174,171 L167,169 C170,157 170,141 164,126 C158,111 146,101 131,97 L129,91 C128.5,89.5 126.8,89 125.6,90 L118,96 L112,92 C110.8,91.2 109.2,92 109,93.5 L108,104 L96,120 C94.5,122 94.5,124.8 96,126.8 L103,134 C105.5,136.5 109.2,137 112.2,135.2 L126,127 C127,134 123,141 116,148 C110,154 107,162 107,171 C103,172 100,175 100,179 C100,182 102,184 105,184 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="102"
+                android:startY="92"
+                android:endX="178"
+                android:endY="184"
+                android:type="linear">
+                <item android:offset="0" android:color="#FFFBF8F0" />
+                <item android:offset="0.55" android:color="#FFEED9B0" />
+                <item android:offset="1" android:color="#FFD39B43" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Stylized knight mane facet for depth -->
+    <path
+        android:fillColor="#B97F2B"
+        android:fillAlpha="0.45"
+        android:pathData="M132,99 C145,103 156,113 161,128 C166,141 166,155 163,168 L150,168 C153,154 152,139 147,126 C143,115 136,106 128,100 Z" />
+
+    <!-- Crisp pedestal accent bar -->
+    <path
+        android:fillColor="#E4A84B"
+        android:pathData="M106,188 h76 c2.2,0 4,1.8 4,4 v2 c0,2.2 -1.8,4 -4,4 h-76 c-2.2,0 -4,-1.8 -4,-4 v-2 c0,-2.2 1.8,-4 4,-4 z" />
+
+    <!-- Dark cut-in eye for sharp iconic recognition -->
+    <path
+        android:fillColor="#111C17"
+        android:pathData="M123,108.5 A3.2,3.2 0 1,1 122.99,108.5 Z" />
+
+    <!-- Subtle emerald tactical glint above knight brow -->
+    <path
+        android:fillColor="#3CC47C"
+        android:pathData="M174,104 L176.2,110.2 L182.4,112.4 L176.2,114.6 L174,120.8 L171.8,114.6 L165.6,112.4 L171.8,110.2 Z" />
+
+</vector>

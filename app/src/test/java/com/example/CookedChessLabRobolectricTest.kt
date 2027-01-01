@@ -4,9 +4,11 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.bridge.CookedChessBridge
+import com.example.data.ApkDownloadResult
 import com.example.data.AppUpdateChecker
 import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
+import com.example.data.InAppApkDownloader
 import com.example.data.NativeBackupStore
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
@@ -276,12 +278,15 @@ class CookedChessLabRobolectricTest {
     fun `bundled web assets are complete, dark by default, and contain no claude dependency or keys`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val files = context.assets.list("www").orEmpty().toSet()
-        assertTrue(files.containsAll(listOf("index.html", "style.css", "app.js", "chess.js", "chess-js-LICENSE.txt")))
+        assertTrue(files.containsAll(listOf("index.html", "style.css", "app.js", "openings.js", "chess.js", "chess-js-LICENSE.txt")))
 
         val html = context.assets.open("www/index.html").bufferedReader().use { it.readText() }
         assertTrue(html.contains("""data-theme="dark""""))
         assertTrue(html.contains("""id="a1""""))
         assertTrue(html.contains("""id="a2""""))
+        assertTrue(html.contains("""id="a3""""))
+        assertTrue(html.contains("""id="b3""""))
+        assertTrue(html.contains("""id="openings""""))
         assertTrue(html.contains("""id="hint""""))
         assertTrue(html.contains("""id="suggest""""))
         assertTrue(html.contains("""id="updateModal""""))
@@ -290,6 +295,7 @@ class CookedChessLabRobolectricTest {
         assertTrue(html.contains("""id="highlights""""))
 
         val appJs = context.assets.open("www/app.js").bufferedReader().use { it.readText() }
+        val openingsJs = context.assets.open("www/openings.js").bufferedReader().use { it.readText() }
         assertFalse(appJs.contains("window.claude"))
         assertFalse(appJs.contains("AIza"))
         assertTrue(appJs.contains("You coach a beginner rated about 500."))
@@ -305,14 +311,23 @@ class CookedChessLabRobolectricTest {
         assertTrue(appJs.contains("woodHit"))
         assertTrue(appJs.contains("playSelectSound"))
         assertTrue(appJs.contains("showUpdateModal"))
+        assertTrue(appJs.contains("downloadUpdateApk"))
+        assertTrue(appJs.contains("__cookedDownloadProgress"))
+        assertTrue(html.contains("""id="modalDownloadBox""""))
+        assertTrue(html.contains("""id="modalDlFill""""))
+        assertTrue(appJs.contains("OpeningsLab"))
+        assertTrue(openingsJs.contains("Italian Game"))
+        assertTrue(openingsJs.contains("Sicilian Defense"))
+        assertTrue(openingsJs.contains("Queen’s Gambit"))
 
         val css = context.assets.open("www/style.css").bufferedReader().use { it.readText() }
         assertTrue(css.contains("position: fixed") || css.contains("position:fixed"))
         assertTrue(css.contains("bottom: 0") || css.contains("bottom:0"))
-        assertTrue(css.contains("repeat(5, minmax(0, 104px))") || css.contains("repeat(5,minmax(0,104px))"))
+        assertTrue(css.contains("repeat(6, minmax(0, 88px))") || css.contains("repeat(6,minmax(0,88px))"))
         assertTrue(html.indexOf("""id="nav"""") > html.indexOf("</main>"))
         assertFalse(html.contains("\u2014"))
         assertFalse(appJs.contains("\u2014"))
+        assertFalse(openingsJs.contains("\u2014"))
         assertFalse(css.contains("\u2014"))
     }
 
@@ -357,5 +372,56 @@ class CookedChessLabRobolectricTest {
         val v13 = v11.copy(latestVersion = "v1.3.0")
         assertFalse(noPermHelper.notifyIfNewUpdate(v13))
         assertEquals("v1.2.0", store.getLastNotifiedVersion())
+    }
+
+    @Test
+    fun `in-app apk downloader validates hosts, checks APK header, and reports progress`() = runTest {
+        assertTrue(InAppApkDownloader.isAllowedDownloadUrl("https://github.com/Achiever10123/Chess/releases/download/v1.1/app.apk"))
+        assertTrue(InAppApkDownloader.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/abc"))
+        assertTrue(InAppApkDownloader.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/abc"))
+        assertFalse(InAppApkDownloader.isAllowedDownloadUrl("http://github.com/Achiever10123/Chess/releases/download/v1.1/app.apk"))
+        assertFalse(InAppApkDownloader.isAllowedDownloadUrl("https://evil.example.com/fake.apk"))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fakeApkBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00)
+        val okClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(fakeApkBytes.toResponseBody("application/vnd.android.package-archive".toMediaType()))
+                    .build()
+            }
+            .build()
+        val seenPercents = mutableListOf<Int>()
+        val okDownloader = InAppApkDownloader(context, okClient)
+        val okResult = okDownloader.downloadApk(
+            "https://github.com/Achiever10123/Chess/releases/download/v1.2/cooked.apk",
+            expectedTotalBytes = fakeApkBytes.size.toLong()
+        ) { p -> seenPercents.add(p.percent) }
+        assertTrue(okResult is ApkDownloadResult.Success)
+        assertEquals(100, seenPercents.last())
+        assertTrue(InAppApkDownloader.hasZipMagic((okResult as ApkDownloadResult.Success).apkFile))
+
+        val htmlClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("<html>not an apk</html>".toResponseBody("text/html".toMediaType()))
+                    .build()
+            }
+            .build()
+        val badResult = InAppApkDownloader(context, htmlClient).downloadApk(
+            "https://github.com/Achiever10123/Chess/releases/download/v1.2/cooked.apk"
+        ) {}
+        assertTrue(badResult is ApkDownloadResult.Error && badResult.message.contains("valid", ignoreCase = true))
+
+        val blocked = okDownloader.downloadApk("https://evil.example.com/cooked.apk") {}
+        assertTrue(blocked is ApkDownloadResult.Error && blocked.message.contains("security", ignoreCase = true))
     }
 }
