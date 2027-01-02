@@ -38,9 +38,26 @@ fun ensureFirebaseInitialized(context: Context): Boolean {
     }
 }
 
+enum class AppCheckState {
+    UNINITIALIZED,
+    READY,
+    MISSING_SITE_KEY,
+    INIT_FAILED
+}
+
+@Volatile
+var lastAppCheckState: AppCheckState = AppCheckState.UNINITIALIZED
+    private set
+
+@Volatile
+var lastAppCheckError: String = ""
+    private set
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (!ensureFirebaseInitialized(context)) {
+            lastAppCheckState = AppCheckState.INIT_FAILED
+            lastAppCheckError = "Default FirebaseApp is not initialized."
             Log.e(TAG, "Skipping App Check setup because default FirebaseApp is not initialized.")
             return
         }
@@ -66,6 +83,8 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            lastAppCheckState = AppCheckState.READY
+            lastAppCheckError = ""
             Log.d(TAG, "DebugAppCheckProviderFactory installed.")
         } else {
             val resId = context.resources.getIdentifier(
@@ -79,15 +98,23 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    lastAppCheckState = AppCheckState.READY
+                    lastAppCheckError = ""
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank.")
+                    lastAppCheckState = AppCheckState.MISSING_SITE_KEY
+                    lastAppCheckError = "recaptcha_site_key resource string is blank."
+                    Log.e(TAG, lastAppCheckError)
                 }
             } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found.")
+                lastAppCheckState = AppCheckState.MISSING_SITE_KEY
+                lastAppCheckError = "recaptcha_site_key string resource not found."
+                Log.e(TAG, lastAppCheckError)
             }
         }
     } catch (e: Exception) {
+        lastAppCheckState = AppCheckState.INIT_FAILED
+        lastAppCheckError = e.localizedMessage?.take(160).orEmpty().ifBlank { e.javaClass.simpleName }
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }

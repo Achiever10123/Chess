@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -114,14 +115,30 @@ class InAppApkDownloader(
 
         updatesDir.mkdirs()
         val tempFile = File(updatesDir, "$APK_FILE_NAME.part")
-        if (tempFile.exists()) tempFile.delete()
+        val urlMetaFile = File(updatesDir, "$APK_FILE_NAME.part.url")
+        val previousUrl = try {
+            urlMetaFile.takeIf { it.exists() }?.readText()?.trim().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        val canResumeExisting = previousUrl == rawUrl &&
+            tempFile.exists() &&
+            tempFile.length() > 0L &&
+            (expectedTotalBytes <= 0L || tempFile.length() < expectedTotalBytes)
+        if (!canResumeExisting) {
+            if (tempFile.exists()) tempFile.delete()
+            try {
+                urlMetaFile.writeText(rawUrl)
+            } catch (_: Exception) {
+            }
+        }
 
-        var totalRead = 0L
+        var totalRead = if (canResumeExisting) tempFile.length() else 0L
         var knownTotal = expectedTotalBytes.coerceAtLeast(0L)
         var consecutiveFailures = 0
         var lastReportedAtMs = 0L
         var lastPercent = -1
-        val buffer = ByteArray(16 * 1024)
+        val buffer = ByteArray(IO_BUFFER_BYTES)
 
         fun currentPercent(): Int =
             if (knownTotal > 0L) {
@@ -155,6 +172,7 @@ class InAppApkDownloader(
                     .url(rawUrl)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", "application/octet-stream, application/vnd.android.package-archive")
+                    .header("Accept-Encoding", "identity")
                     .get()
                 if (totalRead > 0L) {
                     reqBuilder.header("Range", "bytes=$totalRead-")
@@ -177,6 +195,7 @@ class InAppApkDownloader(
                                     tempFile.copyTo(finalApkFile, overwrite = true)
                                     tempFile.delete()
                                 }
+                                urlMetaFile.delete()
                                 onProgress(ApkDownloadProgress(totalRead, totalRead, 100, buffering = false))
                                 return@withContext ApkDownloadResult.Success(finalApkFile, totalRead)
                             }
@@ -222,7 +241,7 @@ class InAppApkDownloader(
                         var bytesThisAttempt = 0L
 
                         body.byteStream().use { input ->
-                            FileOutputStream(tempFile, isPartial).use { output ->
+                            BufferedOutputStream(FileOutputStream(tempFile, isPartial), IO_BUFFER_BYTES).use { output ->
                                 while (true) {
                                     currentCoroutineContext().ensureActive()
                                     val read = input.read(buffer)
@@ -277,6 +296,7 @@ class InAppApkDownloader(
                             tempFile.copyTo(finalApkFile, overwrite = true)
                             tempFile.delete()
                         }
+                        urlMetaFile.delete()
 
                         onProgress(ApkDownloadProgress(totalRead, totalRead, 100, buffering = false))
                         return@withContext ApkDownloadResult.Success(finalApkFile, totalRead)
@@ -292,10 +312,10 @@ class InAppApkDownloader(
                 }
             }
         } catch (e: CancellationException) {
-            tempFile.delete()
             throw e
         } catch (e: Exception) {
             tempFile.delete()
+            urlMetaFile.delete()
             Log.e(TAG, "Unexpected error downloading APK", e)
             return@withContext ApkDownloadResult.Error("Could not download the update.")
         }
@@ -306,7 +326,7 @@ class InAppApkDownloader(
     fun cleanupStaleFiles() {
         try {
             updatesDir.listFiles()?.forEach { file ->
-                if (file.name.endsWith(".part")) file.delete()
+                if (file.name.endsWith(".part") || file.name.endsWith(".part.url")) file.delete()
             }
         } catch (_: Exception) {
         }
@@ -319,9 +339,10 @@ class InAppApkDownloader(
         private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         private const val USER_AGENT = "CookedChessLab/1.0 (Android; contact: silentzy97@gmail.com)"
         private const val MAX_APK_BYTES = 150L * 1024L * 1024L
-        private const val PROGRESS_INTERVAL_MS = 120L
-        private const val BASE_RETRY_DELAY_MS = 1000L
-        private const val MAX_RETRY_DELAY_MS = 8000L
+        private const val IO_BUFFER_BYTES = 128 * 1024
+        private const val PROGRESS_INTERVAL_MS = 180L
+        private const val BASE_RETRY_DELAY_MS = 400L
+        private const val MAX_RETRY_DELAY_MS = 3000L
         private val CONTENT_RANGE_REGEX = Regex("^bytes\\s+(\\d+)-\\d+/(\\d+)$", RegexOption.IGNORE_CASE)
 
         private val ALLOWED_HOSTS = setOf(
@@ -369,9 +390,10 @@ class InAppApkDownloader(
         private fun defaultClient(): OkHttpClient =
             OkHttpClient.Builder()
                 .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.COMPATIBLE_TLS))
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
                 .callTimeout(0, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(true)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build()

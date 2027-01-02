@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.AppCheckState
+import com.example.BuildConfig
 import com.example.ensureFirebaseInitialized
+import com.example.lastAppCheckError
+import com.example.lastAppCheckState
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -96,7 +100,7 @@ class GeminiCoachService(
                 "default firebaseapp is not initialized" in detail.lowercase() ->
                     MISSING_FIREBASE_CONFIG_MESSAGE
                 "app check" in detail.lowercase() || "403" in detail ->
-                    "Gemini rejected the app verification token (App Check). Verify Firebase setup."
+                    buildAppCheckErrorMessage()
                 "429" in detail || "quota" in detail.lowercase() ->
                     "Gemini rate limit reached. Wait a moment and try again."
                 else -> detail.ifBlank { "No answer this time. Try again in a minute." }
@@ -146,6 +150,21 @@ class GeminiCoachService(
         private const val MAX_PROMPT_CHARS = 12_000
         const val MISSING_FIREBASE_CONFIG_MESSAGE =
             "AI Roast needs Firebase config (app/google-services.json) in this build. Add GOOGLE_SERVICES_JSON_BASE64 in GitHub Secrets and rebuild."
+
+        internal fun buildAppCheckErrorMessage(
+            state: AppCheckState = lastAppCheckState,
+            initError: String = lastAppCheckError,
+            isDebugBuild: Boolean = BuildConfig.DEBUG
+        ): String = when {
+            state == AppCheckState.MISSING_SITE_KEY ->
+                "AI verification key (recaptcha_site_key) is missing from this release build."
+            state == AppCheckState.INIT_FAILED ->
+                "AI verification failed to start${if (initError.isNotBlank()) ": $initError" else "."}"
+            isDebugBuild ->
+                "Gemini rejected this debug build's App Check token. Register the debug token from logcat in Firebase Console > App Check."
+            else ->
+                "Gemini rejected this release APK's App Check token. Add your release keystore SHA-256 in Firebase Console (Project settings > Android app) and reCAPTCHA Enterprise key, then retry."
+        }
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")

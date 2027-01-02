@@ -384,14 +384,13 @@ class CookedChessLabRobolectricTest {
         assertTrue(css.contains("panelIn"))
         assertTrue(appJs.contains("""width="9" height="9""""))
 
-        // Verify all 14 curated Lichess SVG sets are bundled offline (12 SVGs each, no scripts)
-        val expectedSets = listOf(
-            "cburnett", "merida", "alpha", "staunty",
-            "maestro", "cardinal", "kosal", "california",
-            "tatiana", "dubrovny", "leipzig",
-            "pixel", "horsey", "anarcandy"
-        )
+        // Verify only Staunty and Maestro Lichess SVG sets are bundled offline (12 SVGs each, no scripts)
+        val expectedSets = listOf("staunty", "maestro")
         val expectedPieces = listOf("wP", "wN", "wB", "wR", "wQ", "wK", "bP", "bN", "bB", "bR", "bQ", "bK")
+        val bundledPieceDirs = context.assets.list("www/assets/pieces").orEmpty()
+            .map { it.substringBefore('/') }
+            .toSet()
+        assertEquals(expectedSets.toSet(), bundledPieceDirs)
         for (setId in expectedSets) {
             for (piece in expectedPieces) {
                 val svg = context.assets.open("www/assets/pieces/$setId/$piece.svg").bufferedReader().use { it.readText() }
@@ -839,5 +838,71 @@ class CookedChessLabRobolectricTest {
             `package` = context.packageName
         }
         assertTrue(pm.queryIntentActivities(viewPgn, 0).isNotEmpty())
+    }
+
+    @Test
+    fun `gemini coach service builds specific app check diagnostics`() {
+        assertTrue(
+            GeminiCoachService.buildAppCheckErrorMessage(
+                state = AppCheckState.MISSING_SITE_KEY,
+                isDebugBuild = false
+            ).contains("recaptcha_site_key")
+        )
+        assertTrue(
+            GeminiCoachService.buildAppCheckErrorMessage(
+                state = AppCheckState.INIT_FAILED,
+                initError = "boom",
+                isDebugBuild = false
+            ).contains("boom")
+        )
+        assertTrue(
+            GeminiCoachService.buildAppCheckErrorMessage(
+                state = AppCheckState.READY,
+                isDebugBuild = true
+            ).contains("debug token", ignoreCase = true)
+        )
+        assertTrue(
+            GeminiCoachService.buildAppCheckErrorMessage(
+                state = AppCheckState.READY,
+                isDebugBuild = false
+            ).contains("SHA-256")
+        )
+    }
+
+    @Test
+    fun `in-app apk downloader resumes saved partial file for the same URL on retry`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val updatesDir = java.io.File(context.cacheDir, "updates").apply { mkdirs() }
+        val partFile = java.io.File(updatesDir, "cooked-chess-update.apk.part")
+        val metaFile = java.io.File(updatesDir, "cooked-chess-update.apk.part.url")
+        val fullApk = byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26)
+        val url = "https://github.com/Achiever10123/Chess/releases/download/v2.0/cooked.apk"
+        partFile.writeBytes(fullApk.copyOfRange(0, 4))
+        metaFile.writeText(url)
+
+        val seenRanges = mutableListOf<String?>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                seenRanges.add(req.header("Range"))
+                val rest = fullApk.copyOfRange(4, fullApk.size)
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(206)
+                    .message("Partial Content")
+                    .header("Content-Range", "bytes 4-${fullApk.size - 1}/${fullApk.size}")
+                    .header("Content-Length", rest.size.toString())
+                    .body(rest.toResponseBody("application/octet-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val result = InAppApkDownloader(context, client, retryDelayMs = { 0L })
+            .downloadApk(url, expectedTotalBytes = fullApk.size.toLong()) {}
+        assertTrue(result is ApkDownloadResult.Success)
+        assertEquals(listOf("bytes=4-"), seenRanges)
+        assertTrue((result as ApkDownloadResult.Success).apkFile.readBytes().contentEquals(fullApk))
+        assertFalse(metaFile.exists())
     }
 }

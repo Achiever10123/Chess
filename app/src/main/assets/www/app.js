@@ -106,26 +106,10 @@ document.querySelectorAll('.list-row[data-nav]').forEach(btn=>{
 
 const PIECE_CATEGORIES=[
   {label:'Classic',sets:[
-    {id:'cburnett',name:'Cburnett'},
-    {id:'merida',name:'Merida'},
-    {id:'alpha',name:'Alpha'},
     {id:'staunty',name:'Staunty'}
   ]},
   {label:'Modern',sets:[
-    {id:'maestro',name:'Maestro'},
-    {id:'cardinal',name:'Cardinal'},
-    {id:'kosal',name:'Kosal'},
-    {id:'california',name:'California'}
-  ]},
-  {label:'Stylized',sets:[
-    {id:'tatiana',name:'Tatiana'},
-    {id:'dubrovny',name:'Dubrovny'},
-    {id:'leipzig',name:'Leipzig'}
-  ]},
-  {label:'Playful',sets:[
-    {id:'pixel',name:'Pixel'},
-    {id:'horsey',name:'Horsey'},
-    {id:'anarcandy',name:'Anarcandy'}
+    {id:'maestro',name:'Maestro'}
   ]}
 ];
 const PIECE_SET_IDS=new Set(PIECE_CATEGORIES.flatMap(c=>c.sets.map(s=>s.id)));
@@ -192,7 +176,7 @@ const SOUND_MAP={
     lowtime:'assets/sounds/standard/LowTime.mp3'
   }
 };
-const safePieceSet=id=>PIECE_SET_IDS.has(id)?id:'cburnett';
+const safePieceSet=id=>PIECE_SET_IDS.has(id)?id:'staunty';
 const safeSoundPack=id=>SOUND_PACK_IDS.has(id)?id:'woodland';
 const pieceAssetUrl=(setId,color,type)=>{
   const s=safePieceSet(setId);
@@ -239,7 +223,7 @@ const safeTimeControl=v=>ALLOWED_TIME_CONTROLS.has(String(v))?String(v):'0';
 
 let o={
   theme:'Classic',customLight:DEFAULT_CUSTOM_LIGHT,customDark:DEFAULT_CUSTOM_DARK,
-  pieceSet:'cburnett',
+  pieceSet:'staunty',
   coords:true,dots:true,last:true,check:true,arrows:true,anim:true,haptics:true,
   sound:true,soundPack:'woodland',volume:65,
   side:'w',level:'Normal',flip:false,delay:400,timeControl:'0',user:'TheSilentAchiever'
