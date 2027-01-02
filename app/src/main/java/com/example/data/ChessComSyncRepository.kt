@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -76,12 +77,29 @@ class ChessComSyncRepository(
             }
 
             val nowMs = clockMs()
-            val targetArchives = selectArchiveUrls(allArchives, lastSyncAtMs, nowMs)
+            val listedArchives = selectArchiveUrls(allArchives, lastSyncAtMs, nowMs)
+            val currentMonthUrl = "$playerBase/games/${formatYearMonthUtc(nowMs)}"
+            val listedSet = listedArchives.toSet()
+            val targetArchives = buildList {
+                addAll(listedArchives)
+                if (currentMonthUrl !in listedSet && isAllowedArchiveUrl(currentMonthUrl)) {
+                    add(currentMonthUrl)
+                }
+            }
             val collectedGames = JSONArray()
 
             targetArchives.forEachIndexed { idx, archiveUrl ->
                 onProgress("Syncing month ${idx + 1} of ${targetArchives.size}...")
-                collectedGames.put(fetchJson(archiveUrl))
+                val isSpeculativeCurrentMonth = archiveUrl == currentMonthUrl && archiveUrl !in listedSet
+                try {
+                    collectedGames.put(fetchJson(archiveUrl))
+                } catch (e: HttpStatusException) {
+                    if (isSpeculativeCurrentMonth && e.code == 404) {
+                        Log.d(TAG, "Current month archive not created yet: $archiveUrl")
+                    } else {
+                        throw e
+                    }
+                }
             }
 
             SyncResult.Success(
@@ -118,8 +136,11 @@ class ChessComSyncRepository(
     private fun fetchJson(url: String): String {
         val request = Request.Builder()
             .url(url)
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache, no-store, max-age=0")
+            .header("Pragma", "no-cache")
             .get()
             .build()
 

@@ -74,12 +74,14 @@ import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
 import com.example.data.InAppApkDownloader
 import com.example.data.NativeBackupStore
+import com.example.data.SharedPgnExtractor
 import com.example.data.UpdateNotificationHelper
 import com.example.ui.theme.CookedChessLabTheme
 
 class MainActivity : ComponentActivity() {
     private var webViewRef: WebView? = null
     private var bridgeRef: CookedChessBridge? = null
+    private var pendingSharedPayload: String? = null
     private var isSplashReady = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val splashFallbackRunnable = Runnable { isSplashReady = true }
@@ -94,7 +96,12 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check with launch intent before UI or Firebase calls.
         configureAppCheck(this, intent)
 
-        val darkBarColor = AndroidColor.parseColor("#111315")
+        if (savedInstanceState == null) {
+            pendingSharedPayload = SharedPgnExtractor.extract(this, intent)
+                ?.let(SharedPgnExtractor::toBridgePayload)
+        }
+
+        val darkBarColor = AndroidColor.parseColor("#0E1110")
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(darkBarColor),
             navigationBarStyle = SystemBarStyle.dark(darkBarColor)
@@ -123,13 +130,32 @@ class MainActivity : ComponentActivity() {
                     onWebViewCreated = { webView, bridge ->
                         webViewRef = webView
                         bridgeRef = bridge
+                        pendingSharedPayload?.let { payload ->
+                            bridge.queueSharedPgn(payload)
+                            pendingSharedPayload = null
+                        }
                     },
                     onInitialPageReady = {
                         isSplashReady = true
                         mainHandler.removeCallbacks(splashFallbackRunnable)
+                        bridgeRef?.markPageReady()
                     }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val payload = SharedPgnExtractor.extract(this, intent)
+            ?.let(SharedPgnExtractor::toBridgePayload)
+            ?: return
+        val currentBridge = bridgeRef
+        if (currentBridge != null) {
+            currentBridge.queueSharedPgn(payload)
+        } else {
+            pendingSharedPayload = payload
         }
     }
 
@@ -137,6 +163,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         webViewRef?.onResume()
         bridgeRef?.notifyInstallPermissionChanged()
+        bridgeRef?.notifyAppResumed()
     }
 
     override fun onPause() {
@@ -272,7 +299,7 @@ private fun CookedChessAppScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(AndroidColor.parseColor("#111315"))
+                    setBackgroundColor(AndroidColor.parseColor("#0E1110"))
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     isVerticalScrollBarEnabled = false
                     isHorizontalScrollBarEnabled = false

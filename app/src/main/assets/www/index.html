@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#111315">
+<meta name="theme-color" content="#0e1110">
 <title>Cooked Chess Lab</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -59,11 +59,34 @@
   <!-- HOME -->
   <section id="home" class="panel" role="tabpanel" aria-label="Home">
     <div class="launch-card">
-      <div class="launch-meta">
-        <span class="launch-title">Evil Twin</span>
-        <span class="launch-sub" id="homeLaunchSub">Normal &middot; Untimed</span>
+      <div class="launch-left">
+        <span class="launch-emblem" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/><path d="M11 19l-6-6"/>
+          </svg>
+        </span>
+        <div class="launch-meta">
+          <span class="launch-eyebrow">Quick Match</span>
+          <span class="launch-title">Evil Twin</span>
+          <span class="launch-sub" id="homeLaunchSub">Normal &middot; Untimed</span>
+        </div>
       </div>
       <button type="button" class="btn btn-primary" id="homeStartBtn">Play</button>
+    </div>
+
+    <div class="home-pulse" id="homePulse" aria-label="Player summary">
+      <div class="pulse-cell">
+        <span class="pulse-val" id="homePulseGames">0</span>
+        <span class="pulse-lbl">Games</span>
+      </div>
+      <div class="pulse-cell">
+        <span class="pulse-val" id="homePulseRapid">-</span>
+        <span class="pulse-lbl">Rapid</span>
+      </div>
+      <div class="pulse-cell">
+        <span class="pulse-val" id="homePulseBlitz">-</span>
+        <span class="pulse-lbl">Blitz</span>
+      </div>
     </div>
 
     <div class="section-label">
@@ -74,31 +97,37 @@
     <div class="grouped-list" id="quickAccessList">
 
       <button type="button" class="list-row" data-nav="openings">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-        </svg>
+        <span class="row-icon-wrap" aria-hidden="true">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+        </span>
         <span class="row-body">
           <span class="row-title">Openings</span>
-          <span class="row-sub" id="homeOpeningSub">10 lines with win/draw/loss stats</span>
+          <span class="row-sub" id="homeOpeningSub">10 lines with stats</span>
         </span>
         <svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
       </button>
 
       <button type="button" class="list-row" data-nav="roast">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 20h16"/><rect x="5.5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15.5" y="10" width="3" height="8" rx="1"/>
-        </svg>
+        <span class="row-icon-wrap is-hot" aria-hidden="true">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 20h16"/><rect x="5.5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="15.5" y="10" width="3" height="8" rx="1"/>
+          </svg>
+        </span>
         <span class="row-body">
           <span class="row-title">Roast My Game</span>
-          <span class="row-sub">Paste a PGN for review</span>
+          <span class="row-sub">Paste or share a PGN</span>
         </span>
         <svg class="row-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
       </button>
 
       <button type="button" class="list-row" data-nav="twin">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/><path d="M11 19l-6-6"/>
-        </svg>
+        <span class="row-icon-wrap is-gold" aria-hidden="true">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M9.5 17.5L21 6V3h-3L6.5 14.5"/><path d="M11 19l-6-6"/>
+          </svg>
+        </span>
         <span class="row-body">
           <span class="row-title">Evil Twin</span>
           <span class="row-sub">Practice vs a sloppy bot</span>
@@ -107,9 +136,11 @@
       </button>
 
       <button type="button" class="list-row" data-nav="wrapped">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/>
-        </svg>
+        <span class="row-icon-wrap" aria-hidden="true">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/>
+          </svg>
+        </span>
         <span class="row-body">
           <span class="row-title">Wrapped Stats</span>
           <span class="row-sub" id="homeStatsSub">Ratings and daily breakdown</span>
@@ -118,10 +149,12 @@
       </button>
 
       <button type="button" class="list-row" data-nav="set">
-        <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.41 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
+        <span class="row-icon-wrap is-muted" aria-hidden="true">
+          <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.41 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </span>
         <span class="row-body">
           <span class="row-title">Settings</span>
           <span class="row-sub" id="homeVerSub">Board, sound, and updates</span>
@@ -211,6 +244,10 @@
 
   <!-- ROAST MY GAME -->
   <section id="roast" class="panel" role="tabpanel" aria-label="Roast my game" hidden>
+    <div class="roast-head">
+      <span class="box-label">Game PGN</span>
+      <span class="muted-meta" id="roastPgnMeta">Share from Chess.com or paste below</span>
+    </div>
     <div class="composer-wrap">
       <textarea id="pgn" aria-label="PGN" placeholder="Paste PGN here (e.g. 1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#)"></textarea>
       <button type="button" class="ta-paste-btn" id="pastePgn" aria-label="Paste PGN" title="Paste PGN">
@@ -226,12 +263,21 @@
     </div>
 
     <div class="section-label"><span>Review</span></div>
-    <div class="surface-box">
-      <p class="msg" id="m2" aria-live="polite">Paste a PGN above and tap Analyze Game.</p>
-      <ul class="plain-list" id="roastChecklist">
-        <li>Checks opening habits and development</li>
-        <li>Flags mistakes and blunders</li>
-        <li>Gives one actionable takeaway</li>
+    <div class="surface-box roast-review-box" id="m2Box">
+      <p class="msg" id="m2" aria-live="polite">Paste a PGN above or share from Chess.com, then tap Analyze Game.</p>
+      <ul class="plain-list check-list" id="roastChecklist">
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+          <span>Checks opening habits and development</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+          <span>Flags mistakes and blunders</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+          <span>Gives one actionable takeaway</span>
+        </li>
       </ul>
     </div>
   </section>
@@ -353,8 +399,13 @@
       </div>
 
       <div class="section-label">
-        <span>Highlights</span>
+        <span>Latest Games</span>
         <button type="button" class="text-link" id="wrappedRoastJump">Roast a game</button>
+      </div>
+      <div class="recent-games" id="recentGamesList"></div>
+
+      <div class="section-label">
+        <span>Highlights</span>
       </div>
       <div class="bento-grid" id="highlights"></div>
     </div>

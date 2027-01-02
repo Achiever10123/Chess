@@ -990,6 +990,14 @@ function updateHomeSummaries(){
   const count=Object.keys(db.games||{}).length;
   const ss=$('homeStatsSub');
   if(ss)ss.textContent=count>0?`${count} saved games`:'Ratings and daily breakdown';
+  const pg=$('homePulseGames');
+  if(pg)pg.textContent=String(count);
+  const rapid=db.stats?.chess_rapid?.last?.rating;
+  const pr=$('homePulseRapid');
+  if(pr)pr.textContent=rapid?String(rapid):'-';
+  const blitz=db.stats?.chess_blitz?.last?.rating;
+  const pb=$('homePulseBlitz');
+  if(pb)pb.textContent=blitz?String(blitz):'-';
 }
 
 // Evil Twin bot + countdown time controls + move replay + send to Roast
@@ -1157,7 +1165,9 @@ if($('twinRoastBtn'))$('twinRoastBtn').onclick=()=>{
   playTick();
   $('pgn').value=t.pgn();
   $('roastChecklist').hidden=true;
+  setRoastBoxTone('is-hint');
   $('m2').textContent='Game loaded. Tap Analyze Game to roast it.';
+  updateRoastPgnMeta();
   switchTab('roast');
 };
 
@@ -1285,27 +1295,69 @@ $('suggest').onclick=()=>{
 // Gemini coaching bridge via native Firebase AI Logic (no API key in app or assets)
 let aiSeq=0;
 const aiTargets=new Map();
+function setRoastBoxTone(tone){
+  const box=$('m2Box');
+  if(!box)return;
+  box.classList.remove('is-ok','is-bad','is-hint','is-loading');
+  if(tone)box.classList.add(tone);
+}
+function updateRoastPgnMeta(){
+  const meta=$('roastPgnMeta');
+  const ta=$('pgn');
+  if(!meta||!ta)return;
+  const v=ta.value.trim();
+  if(!v){
+    meta.textContent='Share from Chess.com or paste below';
+    return;
+  }
+  const moveMatches=v.match(/\b\d+\./g);
+  const count=moveMatches?moveMatches.length:0;
+  meta.textContent=count>0?`${count} moves loaded`:`${v.length} chars loaded`;
+}
+$('pgn').addEventListener('input',updateRoastPgnMeta);
+
 function ask(out,prompt){
+  const isRoast=out===$('m2');
   if(!bridge||typeof bridge.askGemini!=='function'){
+    if(isRoast)setRoastBoxTone('is-bad');
     out.textContent='Coaching is available inside the Android app.';
     return;
   }
   const reqId='ai_'+(++aiSeq);
   aiTargets.set(reqId,out);
+  if(isRoast)setRoastBoxTone('is-loading');
   out.textContent='Analyzing...';
   try{bridge.askGemini(reqId,String(prompt).slice(0,12000))}
-  catch(e){aiTargets.delete(reqId);out.textContent='No answer this time. Try again.'}
+  catch(e){
+    aiTargets.delete(reqId);
+    if(isRoast)setRoastBoxTone('is-bad');
+    out.textContent='No answer this time. Try again.';
+  }
 }
 window.__cookedAiChunk=(reqId,text)=>{const out=aiTargets.get(reqId);if(out)out.textContent=text};
-window.__cookedAiDone=(reqId,text)=>{const out=aiTargets.get(reqId);if(out){out.textContent=text;aiTargets.delete(reqId)}};
-window.__cookedAiError=(reqId,msg)=>{const out=aiTargets.get(reqId);if(out){out.textContent=msg||'No answer this time. Try again.';aiTargets.delete(reqId)}};
+window.__cookedAiDone=(reqId,text)=>{
+  const out=aiTargets.get(reqId);
+  if(out){
+    out.textContent=text;
+    if(out===$('m2'))setRoastBoxTone('is-ok');
+    aiTargets.delete(reqId);
+  }
+};
+window.__cookedAiError=(reqId,msg)=>{
+  const out=aiTargets.get(reqId);
+  if(out){
+    out.textContent=msg||'No answer this time. Try again.';
+    if(out===$('m2'))setRoastBoxTone('is-bad');
+    aiTargets.delete(reqId);
+  }
+};
 
 const style='You coach a beginner rated about 500. Plain words, under 120 words, no em dashes, no markdown. Only state things you can verify from the moves. Give one lesson.';
 $('go').onclick=()=>{
   const v=$('pgn').value.trim();
-  if(!v){$('m2').textContent='Paste a PGN first.';return}
+  if(!v){setRoastBoxTone('is-bad');$('m2').textContent='Paste a PGN first.';return}
   const c=new Chess();
-  if(!c.load_pgn(v,{sloppy:true})){$('m2').textContent='That PGN did not load. Copy the whole game again.';return}
+  if(!c.load_pgn(v,{sloppy:true})){setRoastBoxTone('is-bad');$('m2').textContent='That PGN did not load. Copy the whole game again.';return}
   $('roastChecklist').hidden=true;
   const player=o.user||'TheSilentAchiever';
   ask($('m2'),`${style} Roast the chess, playfully, never the person. The player is ${player} if named. Game:\n${v.slice(0,6000)}`);
@@ -1313,7 +1365,9 @@ $('go').onclick=()=>{
 $('clearPgn').onclick=()=>{
   $('pgn').value='';
   $('roastChecklist').hidden=false;
-  $('m2').textContent='Paste a PGN above and tap Analyze Game.';
+  setRoastBoxTone('');
+  $('m2').textContent='Paste a PGN above or share from Chess.com, then tap Analyze Game.';
+  updateRoastPgnMeta();
 };
 $('coach').onclick=()=>{
   if(!t||!t.history().length){$('m3').textContent='Make a move first.';return}
@@ -1321,15 +1375,24 @@ $('coach').onclick=()=>{
 };
 
 function pasteInto(el,msgEl,label){
+  const donePaste=text=>{
+    el.value=text;
+    msgEl.textContent=label+' pasted.';
+    if(el===$('pgn')){
+      $('roastChecklist').hidden=true;
+      setRoastBoxTone('is-hint');
+      updateRoastPgnMeta();
+    }
+  };
   if(bridge&&typeof bridge.readClipboard==='function'){
     const text=bridge.readClipboard();
-    if(text){el.value=text;msgEl.textContent=label+' pasted.';return}
+    if(text){donePaste(text);return}
     msgEl.textContent='Clipboard is empty.';
     return;
   }
   if(navigator.clipboard?.readText){
     navigator.clipboard.readText().then(text=>{
-      if(text){el.value=text;msgEl.textContent=label+' pasted.'}
+      if(text)donePaste(text);
       else msgEl.textContent='Clipboard is empty.';
     },()=>{msgEl.textContent='Long-press inside the box and tap Paste.'});
   }else{
@@ -1338,6 +1401,54 @@ function pasteInto(el,msgEl,label){
 }
 $('pastePgn').onclick=()=>pasteInto($('pgn'),$('m2'),'PGN');
 $('pasteJson').onclick=()=>pasteInto($('json'),$('m4'),'Data');
+
+function buildPgnFromStoredGame(g){
+  if(!g||!g.p)return'';
+  const me=o.user||'Player';
+  const opp=g.o||'Opponent';
+  const white=g.s==='w'?me:opp;
+  const black=g.s==='b'?me:opp;
+  const res=g.r==='win'?(g.s==='w'?'1-0':'0-1'):(['checkmated','timeout','resigned','abandoned'].includes(g.r)?(g.s==='w'?'0-1':'1-0'):'1/2-1/2');
+  return `[White "${white}"]\n[Black "${black}"]\n[Result "${res}"]\n\n${g.p}`;
+}
+
+function loadGameIntoRoast(pgnText,statusMsg){
+  $('pgn').value=pgnText;
+  $('roastChecklist').hidden=true;
+  setRoastBoxTone('is-hint');
+  $('m2').textContent=statusMsg||'Game loaded. Tap Analyze Game to roast it.';
+  updateRoastPgnMeta();
+  haptic('select');
+  switchTab('roast');
+}
+
+function handleIncomingPgn(rawPayload){
+  let data=null;
+  if(typeof rawPayload==='string'){
+    try{data=JSON.parse(rawPayload)}catch(e){data={kind:'pgn',text:rawPayload}}
+  }else if(rawPayload&&typeof rawPayload==='object'){
+    data=rawPayload;
+  }
+  if(!data)return;
+  if(data.kind==='link'&&data.gameId){
+    const targetId=String(data.gameId);
+    const match=Object.values(db.games||{}).find(g=>g.u&&String(g.u).includes(targetId));
+    if(match&&match.p){
+      loadGameIntoRoast(buildPgnFromStoredGame(match),'Matched game from Chess.com link. Tap Analyze Game.');
+      return;
+    }
+    switchTab('roast');
+    setRoastBoxTone('is-hint');
+    $('roastChecklist').hidden=false;
+    $('m2').textContent='Chess.com shared a link only. In Chess.com, choose Share > PGN (or sync Wrapped Stats first and tap Roast).';
+    updateRoastPgnMeta();
+    return;
+  }
+  const text=String(data.text||'').trim();
+  if(!text)return;
+  loadGameIntoRoast(text,'PGN pasted from share. Tap Analyze Game to roast it.');
+}
+window.__cookedIncomingPgn=handleIncomingPgn;
 
 // Wrapped sub-tabs (lazy render only active pane)
 let wrappedTab='overview';
@@ -1359,24 +1470,136 @@ $('wrappedSegOverview').onclick=()=>setWrappedTab('overview');
 $('wrappedSegActivity').onclick=()=>setWrappedTab('activity');
 $('wrappedSegPerf').onclick=()=>setWrappedTab('perf');
 
-const HIGHLIGHTS=[
-  {title:'Rapid',val:'481',sub:'7 wins, 11 losses',icon:ICONS.clock},
-  {title:'Blitz',val:'561',sub:'4 wins, 7 losses',icon:ICONS.bolt},
-  {title:'Bullet',val:'130',sub:'8W 23L 2D',icon:ICONS.alert},
-  {title:'Best finish',val:'Qg2#',sub:'Dec 24, 10 min game',icon:ICONS.shield},
-  {title:'Worst loss',val:'6 moves',sub:'Dec 13, mated by Qxf2',icon:ICONS.alert},
-  {title:'Next target',val:'700 Rapid',sub:'By end of March',icon:ICONS.target,wide:true}
-];
-let highlightsBuilt=false;
-function ensureHighlights(){
-  if(highlightsBuilt)return;
-  highlightsBuilt=true;
-  const hlGrid=$('highlights');
+function isLossResult(r){return ['checkmated','timeout','resigned','abandoned','lose','insufficient'].includes(r)}
+
+function formatRelativeTime(sec){
+  if(!sec)return'';
+  const diff=Math.max(0,Math.floor(Date.now()/1000-sec));
+  if(diff<60)return'Just now';
+  if(diff<3600)return Math.floor(diff/60)+'m ago';
+  if(diff<86400)return Math.floor(diff/3600)+'h ago';
+  if(diff<86400*7)return Math.floor(diff/86400)+'d ago';
+  try{return new Date(sec*1000).toLocaleDateString([],{month:'short',day:'numeric'})}catch(e){return''}
+}
+
+function renderRecentGames(){
+  const host=$('recentGamesList');
+  if(!host)return;
+  const list=Object.values(db.games||{}).filter(g=>g&&g.t).sort((a,b)=>b.t-a.t).slice(0,5);
+  host.textContent='';
+  if(!list.length){
+    const empty=document.createElement('div');
+    empty.className='surface-box';
+    const p=document.createElement('p');
+    p.className='msg msg-compact';
+    p.textContent='No synced games yet. Tap Sync above to load your latest Chess.com games.';
+    empty.append(p);
+    host.append(empty);
+    return;
+  }
   const frag=document.createDocumentFragment();
-  HIGHLIGHTS.forEach(item=>{
+  list.forEach(g=>{
+    const isWin=g.r==='win';
+    const isLoss=isLossResult(g.r);
+    const row=document.createElement('div');
+    row.className='recent-game-row';
+
+    const left=document.createElement('div');
+    left.className='rg-left';
+
+    const badge=document.createElement('span');
+    badge.className='rg-badge '+(isWin?'is-win':isLoss?'is-loss':'is-draw');
+    badge.textContent=isWin?'W':isLoss?'L':'D';
+
+    const meta=document.createElement('div');
+    meta.className='rg-meta';
+    const title=document.createElement('span');
+    title.className='rg-title';
+    const tcName=g.c?g.c.charAt(0).toUpperCase()+g.c.slice(1):'Game';
+    title.textContent=g.o?`vs ${g.o}`:`${tcName} ${isWin?'win':isLoss?'loss':'draw'}`;
+    const sub=document.createElement('span');
+    sub.className='rg-sub';
+    const parts=[tcName];
+    if(g.e)parts.push(String(g.e));
+    if(g.r&&!isWin)parts.push(g.r);
+    const rel=formatRelativeTime(g.t);
+    if(rel)parts.push(rel);
+    sub.textContent=parts.join(' \u00b7 ');
+    meta.append(title,sub);
+    left.append(badge,meta);
+
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='rg-roast-btn';
+    btn.textContent='Roast';
+    btn.disabled=!g.p;
+    btn.onclick=()=>{
+      const pgn=buildPgnFromStoredGame(g);
+      if(!pgn)return;
+      loadGameIntoRoast(pgn,'Latest game loaded. Tap Analyze Game to roast it.');
+    };
+
+    row.append(left,btn);
+    frag.append(row);
+  });
+  host.append(frag);
+}
+
+function formatRecord(rec){
+  if(!rec)return'Tap Sync to load';
+  return `${rec.win||0}W ${rec.loss||0}L ${rec.draw||0}D`;
+}
+
+function renderHighlights(){
+  const hlGrid=$('highlights');
+  if(!hlGrid)return;
+  const rapid=db.stats?.chess_rapid;
+  const blitz=db.stats?.chess_blitz;
+  const bullet=db.stats?.chess_bullet;
+  const allGames=Object.values(db.games||{}).filter(g=>g&&g.t).sort((a,b)=>b.t-a.t);
+  let wins=0,losses=0,draws=0;
+  allGames.forEach(g=>{
+    if(g.r==='win')wins++;
+    else if(isLossResult(g.r))losses++;
+    else draws++;
+  });
+  const total=allGames.length;
+  const winRate=total>0?Math.round((wins/total)*100)+'%':'-';
+  const last10=allGames.slice(0,10);
+  let l10W=0,l10L=0,l10D=0;
+  last10.forEach(g=>{
+    if(g.r==='win')l10W++;
+    else if(isLossResult(g.r))l10L++;
+    else l10D++;
+  });
+  const cards=[
+    {title:'Rapid',val:rapid?.last?.rating?String(rapid.last.rating):'-',sub:formatRecord(rapid?.record),icon:ICONS.clock},
+    {title:'Blitz',val:blitz?.last?.rating?String(blitz.last.rating):'-',sub:formatRecord(blitz?.record),icon:ICONS.bolt},
+    {title:'Bullet',val:bullet?.last?.rating?String(bullet.last.rating):'-',sub:formatRecord(bullet?.record),icon:ICONS.alert},
+    {title:'Win rate',val:winRate,sub:total>0?`${wins}W ${losses}L ${draws}D`:'Sync to compute',icon:ICONS.shield},
+    {title:'Recent form',val:last10.length>0?`${l10W}W ${l10L}L`:'-',sub:last10.length>0?`Last ${last10.length} games (${l10D}D)`:'No games synced yet',icon:ICONS.target,wide:true}
+  ];
+  hlGrid.textContent='';
+  const frag=document.createDocumentFragment();
+  cards.forEach(item=>{
     const card=document.createElement('div');
     card.className='bento-card'+(item.wide?' is-wide':'');
-    card.innerHTML=`<div class="bento-top"><span class="bento-title">${item.title}</span><svg class="bento-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.icon}</svg></div><div class="bento-val">${item.val}</div><div class="bento-sub">${item.sub}</div>`;
+    const top=document.createElement('div');
+    top.className='bento-top';
+    const tEl=document.createElement('span');
+    tEl.className='bento-title';
+    tEl.textContent=item.title;
+    top.append(tEl);
+    const svgWrap=document.createElement('span');
+    svgWrap.innerHTML=`<svg class="bento-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${item.icon}</svg>`;
+    if(svgWrap.firstChild)top.append(svgWrap.firstChild);
+    const vEl=document.createElement('div');
+    vEl.className='bento-val';
+    vEl.textContent=item.val;
+    const sEl=document.createElement('div');
+    sEl.className='bento-sub';
+    sEl.textContent=item.sub;
+    card.append(top,vEl,sEl);
     frag.append(card);
   });
   hlGrid.append(frag);
@@ -1394,9 +1617,9 @@ function updateWrappedOverview(){
   const allCount=Object.keys(db.games||{}).length;
   $('wrappedKpiGames').textContent=String(allCount);
   const rapid=db.stats?.chess_rapid?.last?.rating;
-  $('wrappedKpiRapid').textContent=rapid?String(rapid):'481';
+  $('wrappedKpiRapid').textContent=rapid?String(rapid):'-';
   const blitz=db.stats?.chess_blitz?.last?.rating;
-  if($('wrappedKpiBlitz'))$('wrappedKpiBlitz').textContent=blitz?String(blitz):'561';
+  if($('wrappedKpiBlitz'))$('wrappedKpiBlitz').textContent=blitz?String(blitz):'-';
   $('wrappedYearTitle').textContent=`Rating Progress (${new Date().getFullYear()})`;
 }
 
@@ -1418,16 +1641,18 @@ function renderProgressChart(){
   const minR=Math.min(...pts.map(p=>p.e));
   const maxR=Math.max(...pts.map(p=>p.e));
   const span=Math.max(20,maxR-minR);
-  const W=320,H=120,padL=34,padR=10,padT=12,padB=22;
+  const W=320,H=124,padL=34,padR=12,padT=14,padB=22;
   const innerW=W-padL-padR,innerH=H-padT-padB;
   const coords=pts.map((p,idx)=>({
     x:padL+(idx/(pts.length-1))*innerW,
     y:padT+innerH-((p.e-minR)/span)*innerH
   }));
   const linePath=coords.map((c,idx)=>(idx?'L':'M')+c.x.toFixed(1)+' '+c.y.toFixed(1)).join(' ');
+  const lastC=coords[coords.length-1];
+  const areaPath=`${linePath} L${lastC.x.toFixed(1)} ${(padT+innerH).toFixed(1)} L${coords[0].x.toFixed(1)} ${(padT+innerH).toFixed(1)} Z`;
   const fmt=ts=>{try{return new Date(ts*1000).toLocaleDateString([],{month:'short',day:'numeric'})}catch(e){return''}};
   meta.textContent=`${minR}-${maxR} (${games.length})`;
-  host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating progress chart"><line x1="${padL}" y1="${padT}" x2="${W-padR}" y2="${padT}" stroke="#262b30"/><line x1="${padL}" y1="${padT+innerH}" x2="${W-padR}" y2="${padT+innerH}" stroke="#2d333a"/><text x="${padL-6}" y="${padT+4}" fill="#6c7680" font-size="9.5" text-anchor="end">${maxR}</text><text x="${padL-6}" y="${padT+innerH+3}" fill="#6c7680" font-size="9.5" text-anchor="end">${minR}</text><path d="${linePath}" fill="none" stroke="#26c26f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="${padL}" y="${H-5}" fill="#6c7680" font-size="9.5">${fmt(pts[0].t)}</text><text x="${W-padR}" y="${H-5}" fill="#6c7680" font-size="9.5" text-anchor="end">${fmt(pts[pts.length-1].t)}</text></svg>`;
+  host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rating progress chart"><defs><linearGradient id="cpFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#41bd78" stop-opacity="0.28"/><stop offset="100%" stop-color="#41bd78" stop-opacity="0.0"/></linearGradient></defs><line x1="${padL}" y1="${padT}" x2="${W-padR}" y2="${padT}" stroke="#29312c"/><line x1="${padL}" y1="${padT+innerH/2}" x2="${W-padR}" y2="${padT+innerH/2}" stroke="#212824" stroke-dasharray="3 3"/><line x1="${padL}" y1="${padT+innerH}" x2="${W-padR}" y2="${padT+innerH}" stroke="#29312c"/><text x="${padL-6}" y="${padT+4}" fill="#7f8c84" font-size="9.5" text-anchor="end">${maxR}</text><text x="${padL-6}" y="${padT+innerH+3}" fill="#7f8c84" font-size="9.5" text-anchor="end">${minR}</text><path d="${areaPath}" fill="url(#cpFill)"/><path d="${linePath}" fill="none" stroke="#41bd78" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${lastC.x.toFixed(1)}" cy="${lastC.y.toFixed(1)}" r="3.5" fill="#41bd78" stroke="#171b19" stroke-width="1.5"/><text x="${padL}" y="${H-5}" fill="#7f8c84" font-size="9.5">${fmt(pts[0].t)}</text><text x="${W-padR}" y="${H-5}" fill="#7f8c84" font-size="9.5" text-anchor="end">${fmt(pts[pts.length-1].t)}</text></svg>`;
 }
 
 function renderPerfBars(){
@@ -1488,24 +1713,38 @@ function renderDaysList(){
 
 function keep(){return saveStore('games',db)}
 function merge(j){
-  let n=0;
+  let added=0;
   const me=(o.user||'').toLowerCase();
   if(j.saved){Object.assign(db.games,j.saved.games);db.stats=j.saved.stats||db.stats;return Object.keys(j.saved.games).length}
   if(j.chess_rapid||j.chess_blitz||j.chess_bullet||j.chess_daily){db.stats=j;return 0}
   if(!Array.isArray(j.games))throw new Error('Invalid games payload');
   for(const x of j.games){
     const side=['white','black'].find(c=>x[c]?.username?.toLowerCase()===me);
-    if(!side||!x.uuid)continue;
-    n++;
-    db.games[x.uuid]={t:x.end_time,c:x.time_class,s:side,r:x[side].result,e:x[side].rating,p:(x.pgn||'').split('\n\n').pop().replace(/\{[^}]*\}/g,'').replace(/\s+/g,' ').trim()};
+    if(!side)continue;
+    const id=x.uuid||x.url||(x.end_time?`${x.end_time}_${side}`:'');
+    if(!id)continue;
+    if(!db.games[id])added++;
+    const oppSide=side==='white'?'black':'white';
+    const rawPgn=String(x.pgn||'');
+    const movesPart=rawPgn.split(/\r?\n\r?\n/).pop().replace(/\{[^}]*\}/g,'').replace(/\s+/g,' ').trim();
+    db.games[id]={
+      t:x.end_time,
+      c:x.time_class,
+      s:side==='white'?'w':'b',
+      r:x[side].result,
+      e:x[side].rating,
+      o:x[oppSide]?.username||'',
+      u:x.url||'',
+      p:movesPart
+    };
   }
-  return n;
+  return added;
 }
 function show(){
   $('wrappedUserLabel').textContent='@'+(o.user||'TheSilentAchiever');
   updateHomeSummaries();
   if(!wrappedReady)return;
-  if(wrappedTab==='overview'){ensureHighlights();updateWrappedOverview();renderProgressChart()}
+  if(wrappedTab==='overview'){updateWrappedOverview();renderProgressChart();renderRecentGames();renderHighlights()}
   else if(wrappedTab==='activity'){renderDaysList()}
   else{renderPerfBars()}
 }
@@ -1514,7 +1753,7 @@ $('read').onclick=()=>{
   try{
     const n=merge(JSON.parse($('json').value));
     $('json').value='';
-    done(`Saved ${n} games.`);
+    done(`Saved ${n} new games.`);
   }catch(e){
     $('m4').textContent='Could not parse JSON.';
   }
@@ -1526,12 +1765,14 @@ window.__cookedSyncProgress=msg=>{$('m4').textContent=msg};
 window.__cookedSyncSuccess=(statsJson,archivesJsonList,syncedAtMs)=>{
   syncing=false;setSyncSpin(false);
   try{
-    let total=0;
+    let added=0;
     if(statsJson){merge(JSON.parse(statsJson))}
     const archives=JSON.parse(archivesJsonList||'[]');
-    for(const raw of archives){if(raw){total+=merge(JSON.parse(raw))}}
+    for(const raw of archives){if(raw){added+=merge(JSON.parse(raw))}}
     db.at=Number(syncedAtMs)||Date.now();
-    done(`Synced ${total} games. ${formatSyncTime(db.at)}.`);
+    const total=Object.keys(db.games||{}).length;
+    const msg=added>0?`Synced ${added} new (${total} total). ${formatSyncTime(db.at)}.`:`Up to date (${total} games). ${formatSyncTime(db.at)}.`;
+    done(msg);
   }catch(e){
     $('m4').textContent='Could not read Chess.com response.';
   }
@@ -1552,23 +1793,34 @@ async function sync(){
     try{bridge.syncChessCom(username,Number(db.at)||0);return}catch(e){}
   }
   const url='https://api.chess.com/pub/player/'+encodeURIComponent(username.toLowerCase());
-  const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};
+  const get=async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};
   try{
     merge(await get(url+'/stats'));
     const{archives}=await get(url+'/games/archives');
     const cutoffDate=db.at?new Date(db.at-864e5*40):new Date(Date.now()-864e5*185);
     const from=cutoffDate.toISOString().slice(0,7).replace('-','/');
-    let total=0;
-    for(const a of archives){if(a.slice(-7)>=from)total+=merge(await get(a))}
+    const curYm=new Date().toISOString().slice(0,7).replace('-','/');
+    const curUrl=`${url}/games/${curYm}`;
+    const targets=archives.filter(a=>a.slice(-7)>=from);
+    if(!targets.includes(curUrl))targets.push(curUrl);
+    let added=0;
+    for(const a of targets){
+      try{added+=merge(await get(a))}
+      catch(err){if(a!==curUrl)throw err}
+    }
     db.at=Date.now();
     syncing=false;setSyncSpin(false);
-    done(`Synced ${total} games. ${formatSyncTime(db.at)}.`);
+    const total=Object.keys(db.games||{}).length;
+    done(added>0?`Synced ${added} new (${total} total). ${formatSyncTime(db.at)}.`:`Up to date (${total} games). ${formatSyncTime(db.at)}.`);
   }catch(e){
     syncing=false;setSyncSpin(false);
     const last=db.at?` Last: ${formatSyncTime(db.at)}.`:'';
     $('m4').textContent='Offline. Paste stats or games JSON.'+last;
   }
 }
+window.__cookedAppResumed=()=>{
+  if(!db.at||Date.now()-db.at>60000)sync();
+};
 $('sync').onclick=sync;
 $('backup').onclick=()=>{
   const payload=JSON.stringify({saved:db});
@@ -1916,7 +2168,16 @@ function buildSettings(){
         settingInputs[key]=inp;wrap.append(inp,badge);row.append(wrap);
       }else if(opts==='text'){
         const inp=document.createElement('input');inp.type='text';inp.value=o[key]||'';inp.placeholder='username';
-        inp.onchange=()=>{o[key]=inp.value.trim();saveStore('opts',o);show()};
+        inp.onchange=()=>{
+          const prev=o[key];
+          o[key]=inp.value.trim();
+          saveStore('opts',o);
+          if(key==='user'&&prev!==o[key]){
+            db.at=0;
+            keep();
+          }
+          show();
+        };
         settingInputs[key]=inp;row.append(inp);
       }else{
         const sw=document.createElement('span');sw.className='switch';
@@ -2141,6 +2402,12 @@ document.addEventListener('keydown',e=>{
 updateHomeSummaries();
 updateHeaderForTab('home');
 window.OpeningsLab?.init({$,draw,sound,renderMiniBoard,getThemeKey,playTick});
+try{
+  if(bridge&&typeof bridge.consumePendingSharedPgn==='function'){
+    const pending=bridge.consumePendingSharedPgn();
+    if(pending)handleIncomingPgn(pending);
+  }
+}catch(e){}
 
 setTimeout(()=>{
   preloadPieceSet(o.pieceSet);

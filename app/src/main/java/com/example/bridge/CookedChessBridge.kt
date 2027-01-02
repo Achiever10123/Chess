@@ -26,6 +26,7 @@ import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
 import com.example.data.UpdateNotificationHelper
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +50,8 @@ class CookedChessBridge(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var webViewRef: WeakReference<WebView>? = null
+    private var isPageReady = false
+    private val pendingSharedPayload = AtomicReference<String?>(null)
     private var syncJob: Job? = null
     private var aiJob: Job? = null
     private var updateJob: Job? = null
@@ -56,6 +59,29 @@ class CookedChessBridge(
 
     fun attachWebView(webView: WebView) {
         webViewRef = WeakReference(webView)
+    }
+
+    fun markPageReady() {
+        isPageReady = true
+        val payload = pendingSharedPayload.getAndSet(null)
+        if (!payload.isNullOrEmpty()) {
+            evalJs("window.__cookedIncomingPgn?.(${JSONObject.quote(payload)});")
+        }
+    }
+
+    fun queueSharedPgn(payloadJson: String) {
+        if (payloadJson.isBlank()) return
+        if (isPageReady && webViewRef?.get() != null) {
+            evalJs("window.__cookedIncomingPgn?.(${JSONObject.quote(payloadJson)});")
+        } else {
+            pendingSharedPayload.set(payloadJson)
+        }
+    }
+
+    fun notifyAppResumed() {
+        if (isPageReady && webViewRef?.get() != null) {
+            evalJs("window.__cookedAppResumed?.();")
+        }
     }
 
     fun notifyInstallPermissionChanged() {
@@ -79,6 +105,9 @@ class CookedChessBridge(
     fun saveStore(key: String, json: String) {
         backupStore.save(key, json)
     }
+
+    @JavascriptInterface
+    fun consumePendingSharedPgn(): String = pendingSharedPayload.getAndSet(null).orEmpty()
 
     @JavascriptInterface
     fun onTabChanged(tab: String) {

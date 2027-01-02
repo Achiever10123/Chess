@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.ensureFirebaseInitialized
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -26,7 +27,11 @@ sealed interface AiResult {
 
 class GeminiCoachService(
     context: Context? = null,
-    private val isOnlineCheck: () -> Boolean = { context?.let(::hasActiveNetwork) ?: true }
+    private val isOnlineCheck: () -> Boolean = { context?.let(::hasActiveNetwork) ?: true },
+    private val isFirebaseReadyCheck: () -> Boolean = {
+        val appContext = context?.applicationContext
+        if (appContext == null) true else ensureFirebaseInitialized(appContext)
+    }
 ) {
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
@@ -58,6 +63,9 @@ class GeminiCoachService(
         if (!isOnlineCheck()) {
             return AiResult.Error("You are offline. Connect to the internet to use Gemini.")
         }
+        if (!isFirebaseReadyCheck()) {
+            return AiResult.Error(MISSING_FIREBASE_CONFIG_MESSAGE)
+        }
 
         return try {
             val fullText = runWithFallback { model ->
@@ -85,6 +93,8 @@ class GeminiCoachService(
             Log.e(TAG, "Gemini request failed", e)
             val detail = e.localizedMessage.orEmpty()
             val message = when {
+                "default firebaseapp is not initialized" in detail.lowercase() ->
+                    MISSING_FIREBASE_CONFIG_MESSAGE
                 "app check" in detail.lowercase() || "403" in detail ->
                     "Gemini rejected the app verification token (App Check). Verify Firebase setup."
                 "429" in detail || "quota" in detail.lowercase() ->
@@ -134,6 +144,8 @@ class GeminiCoachService(
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
         private const val MAX_PROMPT_CHARS = 12_000
+        const val MISSING_FIREBASE_CONFIG_MESSAGE =
+            "AI Roast needs Firebase config (app/google-services.json) in this build. Add GOOGLE_SERVICES_JSON_BASE64 in GitHub Secrets and rebuild."
 
         private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
         private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")

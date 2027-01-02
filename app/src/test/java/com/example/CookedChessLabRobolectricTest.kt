@@ -2,14 +2,19 @@ package com.example
 
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.bridge.CookedChessBridge
+import com.example.data.AiResult
 import com.example.data.ApkDownloadResult
 import com.example.data.AppUpdateChecker
 import com.example.data.ChessComSyncRepository
 import com.example.data.GeminiCoachService
 import com.example.data.InAppApkDownloader
 import com.example.data.NativeBackupStore
+import com.example.data.SharedPgnExtractor
+import com.example.data.SharedPgnResult
 import com.example.data.SyncResult
 import com.example.data.UpdateCheckResult
 import com.example.data.UpdateNotificationHelper
@@ -22,6 +27,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -333,8 +339,9 @@ class CookedChessLabRobolectricTest {
 
         val css = context.assets.open("www/style.css").bufferedReader().use { it.readText() }
         assertTrue(css.contains("position: fixed") || css.contains("position:fixed"))
-        assertTrue(css.contains("bottom: 0") || css.contains("bottom:0"))
-        assertTrue(css.contains("repeat(4, minmax(0, 108px))") || css.contains("repeat(4,minmax(0,108px))"))
+        assertTrue(css.contains("bottom: calc(10px") || css.contains("bottom:calc(10px"))
+        assertTrue(css.contains("repeat(4, minmax(0, 1fr))") || css.contains("repeat(4,minmax(0,1fr))"))
+        assertTrue(css.contains("max-width: 536px") || css.contains("max-width:536px"))
         assertTrue(html.indexOf("""id="nav"""") > html.indexOf("</main>"))
         assertFalse(html.contains("\u2014"))
         assertFalse(appJs.contains("\u2014"))
@@ -479,6 +486,20 @@ class CookedChessLabRobolectricTest {
             val bytes = context.assets.open("www/assets/sounds/$pack/LowTime.mp3").use { it.readBytes() }
             assertTrue("Empty $pack/LowTime.mp3", bytes.size > 500)
         }
+
+        // Verify UI polish, live highlights/recent games, and shared PGN roast wiring
+        assertTrue(html.contains("""id="homePulseGames""""))
+        assertTrue(html.contains("""id="homePulseRapid""""))
+        assertTrue(html.contains("""id="homePulseBlitz""""))
+        assertTrue(html.contains("""id="recentGamesList""""))
+        assertTrue(html.contains("""id="roastPgnMeta""""))
+        assertTrue(html.contains("""id="m2Box""""))
+        assertTrue(appJs.contains("__cookedIncomingPgn"))
+        assertTrue(appJs.contains("consumePendingSharedPgn"))
+        assertTrue(appJs.contains("renderRecentGames"))
+        assertTrue(appJs.contains("renderHighlights"))
+        assertTrue(appJs.contains("__cookedAppResumed"))
+        assertFalse(appJs.contains("const HIGHLIGHTS=["))
     }
 
     @Test
@@ -646,5 +667,164 @@ class CookedChessLabRobolectricTest {
         assertTrue(events.any { it.buffering && it.downloadedBytes == 4L })
         assertEquals(100, events.last().percent)
         assertFalse(events.last().buffering)
+    }
+
+    @Test
+    fun `shared pgn extractor classifies headers, moves, chess com links, raw text, and rejects unsafe uris`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val fullPgn = """
+            Check this game out
+            [Event "Live Chess"]
+            [White "Alice"]
+            [Black "Bob"]
+
+            1. e4 e5 2. Nf3 Nc6 1-0
+        """.trimIndent()
+        val parsedPgn = SharedPgnExtractor.classify(fullPgn)
+        assertTrue(parsedPgn is SharedPgnResult.PgnText)
+        val pgnPayload = JSONObject(SharedPgnExtractor.toBridgePayload(parsedPgn!!))
+        assertEquals("pgn", pgnPayload.getString("kind"))
+        assertTrue(pgnPayload.getString("text").startsWith("[Event \"Live Chess\"]"))
+
+        val bareMoves = SharedPgnExtractor.classify("Game from phone: 1. d4 d5 2. c4 e6 1/2-1/2")
+        assertTrue(bareMoves is SharedPgnResult.PgnText)
+        assertTrue((bareMoves as SharedPgnResult.PgnText).pgn.startsWith("1. d4 d5"))
+
+        val link = SharedPgnExtractor.classify("https://www.chess.com/game/live/1234567890")
+        assertTrue(link is SharedPgnResult.ChessComLink)
+        val linkPayload = JSONObject(SharedPgnExtractor.toBridgePayload(link!!))
+        assertEquals("link", linkPayload.getString("kind"))
+        assertEquals("1234567890", linkPayload.getString("gameId"))
+
+        val raw = SharedPgnExtractor.classify("Some chess note")
+        assertTrue(raw is SharedPgnResult.RawText)
+        assertEquals("text", JSONObject(SharedPgnExtractor.toBridgePayload(raw!!)).getString("kind"))
+
+        assertEquals(null, SharedPgnExtractor.classify("   "))
+
+        val fileIntent = Intent(Intent.ACTION_VIEW).apply {
+            data = Uri.parse("file:///etc/passwd")
+        }
+        assertEquals(null, SharedPgnExtractor.extract(context, fileIntent))
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#")
+        }
+        val fromIntent = SharedPgnExtractor.extract(context, sendIntent)
+        assertTrue(fromIntent is SharedPgnResult.PgnText)
+    }
+
+    @Test
+    fun `gemini coach service reports clear message when firebase is not initialized`() = runTest {
+        val service = GeminiCoachService(
+            isOnlineCheck = { true },
+            isFirebaseReadyCheck = { false }
+        )
+        val result = service.streamAnalysis("Roast this game: 1. e4 e5 2. Ke2") {}
+        assertTrue(result is AiResult.Error)
+        assertEquals(GeminiCoachService.MISSING_FIREBASE_CONFIG_MESSAGE, (result as AiResult.Error).message)
+    }
+
+    @Test
+    fun `sync forces fresh network headers and probes current utc month even when unlisted`() = runTest {
+        val now = utcMillis(2026, Calendar.DECEMBER, 31)
+        val seenCacheControls = mutableListOf<String?>()
+        val seenPragmas = mutableListOf<String?>()
+        val seenUrls = mutableListOf<String>()
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                seenCacheControls.add(req.header("Cache-Control"))
+                seenPragmas.add(req.header("Pragma"))
+                val url = req.url.toString()
+                seenUrls.add(url)
+                val body = when {
+                    url.endsWith("/stats") -> """{"chess_rapid":{"last":{"rating":610}}}"""
+                    url.endsWith("/games/archives") -> """{"archives":["https://api.chess.com/pub/player/alice/games/2026/11"]}"""
+                    url.endsWith("/games/2026/11") -> """{"games":[{"uuid":"nov1"}]}"""
+                    url.endsWith("/games/2026/12") -> """{"games":[{"uuid":"dec_fresh"}]}"""
+                    else -> """{}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val result = ChessComSyncRepository(
+            httpClient = client,
+            isOnlineCheck = { true },
+            clockMs = { now }
+        ).sync("alice", utcMillis(2026, Calendar.DECEMBER, 20))
+
+        assertTrue(result is SyncResult.Success)
+        val archives = JSONArray((result as SyncResult.Success).archivesJsonArray)
+        assertEquals(2, archives.length())
+        assertTrue(seenUrls.any { it.endsWith("/games/2026/12") })
+        assertTrue(seenCacheControls.all { it != null && it.contains("no-cache") && it.contains("no-store") })
+        assertTrue(seenPragmas.all { it == "no-cache" })
+
+        // Tolerate 404 when the speculative current UTC month archive has no games yet
+        val noDecClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                val isDec = url.endsWith("/games/2026/12")
+                val body = when {
+                    url.endsWith("/stats") -> """{}"""
+                    url.endsWith("/games/archives") -> """{"archives":["https://api.chess.com/pub/player/alice/games/2026/11"]}"""
+                    url.endsWith("/games/2026/11") -> """{"games":[{"uuid":"nov1"}]}"""
+                    else -> """{}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(if (isDec) 404 else 200)
+                    .message(if (isDec) "Not Found" else "OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val noDecResult = ChessComSyncRepository(
+            httpClient = noDecClient,
+            isOnlineCheck = { true },
+            clockMs = { now }
+        ).sync("alice", utcMillis(2026, Calendar.DECEMBER, 20))
+        assertTrue(noDecResult is SyncResult.Success)
+        val novOnly = JSONArray((noDecResult as SyncResult.Success).archivesJsonArray)
+        assertEquals(1, novOnly.length())
+        assertTrue(novOnly.getString(0).contains("nov1"))
+    }
+
+    @Test
+    fun `manifest registers share target for plain text and chess pgn intents`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val sendText = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            `package` = context.packageName
+        }
+        assertTrue(pm.queryIntentActivities(sendText, 0).isNotEmpty())
+
+        val sendPgn = Intent(Intent.ACTION_SEND).apply {
+            type = "application/x-chess-pgn"
+            `package` = context.packageName
+        }
+        assertTrue(pm.queryIntentActivities(sendPgn, 0).isNotEmpty())
+
+        val viewPgn = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse("content://com.chess.share/game.pgn"), "application/vnd.chess-pgn")
+            `package` = context.packageName
+        }
+        assertTrue(pm.queryIntentActivities(viewPgn, 0).isNotEmpty())
     }
 }

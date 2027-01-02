@@ -64,7 +64,13 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+            if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json; then
+              echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not valid Base64."
+              exit 1
+            fi
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing. Gemini AI Roast will fail with 'Default FirebaseApp is not initialized' until you add GOOGLE_SERVICES_JSON_BASE64 to GitHub repository secrets."
           fi
 
       - name: Run unit and Robolectric tests
