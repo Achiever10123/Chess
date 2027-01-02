@@ -1759,7 +1759,7 @@ $('read').onclick=()=>{
   }
 };
 
-let syncing=false;
+let syncing=false,pendingFullSyncUser='';
 function setSyncSpin(on){$('syncIcon')?.classList.toggle('spin',Boolean(on))}
 window.__cookedSyncProgress=msg=>{$('m4').textContent=msg};
 window.__cookedSyncSuccess=(statsJson,archivesJsonList,syncedAtMs)=>{
@@ -1770,38 +1770,53 @@ window.__cookedSyncSuccess=(statsJson,archivesJsonList,syncedAtMs)=>{
     const archives=JSON.parse(archivesJsonList||'[]');
     for(const raw of archives){if(raw){added+=merge(JSON.parse(raw))}}
     db.at=Number(syncedAtMs)||Date.now();
+    if(pendingFullSyncUser){
+      db.fullUser=pendingFullSyncUser;
+      pendingFullSyncUser='';
+    }
     const total=Object.keys(db.games||{}).length;
     const msg=added>0?`Synced ${added} new (${total} total). ${formatSyncTime(db.at)}.`:`Up to date (${total} games). ${formatSyncTime(db.at)}.`;
     done(msg);
   }catch(e){
+    pendingFullSyncUser='';
     $('m4').textContent='Could not read Chess.com response.';
   }
 };
 window.__cookedSyncError=errMsg=>{
   syncing=false;setSyncSpin(false);
+  pendingFullSyncUser='';
   const last=db.at?` Last: ${formatSyncTime(db.at)}.`:'';
   $('m4').textContent=(errMsg||'Sync failed.')+last;
 };
 
-async function sync(){
+async function sync(forceFull){
   if(syncing)return;
   const username=(o.user||'').trim();
   if(!username){$('m4').textContent='Set Chess.com username in Settings.';return}
+  const userKey=username.toLowerCase();
+  const full=Boolean(forceFull)||(db.fullUser||'').toLowerCase()!==userKey;
+  pendingFullSyncUser=full?userKey:'';
   syncing=true;setSyncSpin(true);
-  $('m4').textContent='Syncing...';
+  $('m4').textContent=full?'Syncing full history...':'Syncing...';
   if(bridge&&typeof bridge.syncChessCom==='function'){
-    try{bridge.syncChessCom(username,Number(db.at)||0);return}catch(e){}
+    try{bridge.syncChessCom(username,full?0:(Number(db.at)||0));return}catch(e){}
   }
-  const url='https://api.chess.com/pub/player/'+encodeURIComponent(username.toLowerCase());
+  const url='https://api.chess.com/pub/player/'+encodeURIComponent(userKey);
   const get=async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};
   try{
     merge(await get(url+'/stats'));
     const{archives}=await get(url+'/games/archives');
-    const cutoffDate=db.at?new Date(db.at-864e5*40):new Date(Date.now()-864e5*185);
-    const from=cutoffDate.toISOString().slice(0,7).replace('-','/');
+    const safeArchives=Array.isArray(archives)?archives.slice().sort():[];
     const curYm=new Date().toISOString().slice(0,7).replace('-','/');
     const curUrl=`${url}/games/${curYm}`;
-    const targets=archives.filter(a=>a.slice(-7)>=from);
+    let targets;
+    if(full){
+      targets=safeArchives.slice(-120);
+    }else{
+      const cutoffDate=db.at?new Date(db.at-864e5*40):new Date(Date.now()-864e5*185);
+      const from=cutoffDate.toISOString().slice(0,7).replace('-','/');
+      targets=safeArchives.filter(a=>a.slice(-7)>=from);
+    }
     if(!targets.includes(curUrl))targets.push(curUrl);
     let added=0;
     for(const a of targets){
@@ -1809,19 +1824,26 @@ async function sync(){
       catch(err){if(a!==curUrl)throw err}
     }
     db.at=Date.now();
+    if(pendingFullSyncUser){
+      db.fullUser=pendingFullSyncUser;
+      pendingFullSyncUser='';
+    }
     syncing=false;setSyncSpin(false);
     const total=Object.keys(db.games||{}).length;
     done(added>0?`Synced ${added} new (${total} total). ${formatSyncTime(db.at)}.`:`Up to date (${total} games). ${formatSyncTime(db.at)}.`);
   }catch(e){
     syncing=false;setSyncSpin(false);
+    pendingFullSyncUser='';
     const last=db.at?` Last: ${formatSyncTime(db.at)}.`:'';
     $('m4').textContent='Offline. Paste stats or games JSON.'+last;
   }
 }
 window.__cookedAppResumed=()=>{
-  if(!db.at||Date.now()-db.at>60000)sync();
+  const userKey=(o.user||'').trim().toLowerCase();
+  const needsFull=Boolean(userKey)&&(db.fullUser||'').toLowerCase()!==userKey;
+  if(needsFull||!db.at||Date.now()-db.at>60000)sync(needsFull);
 };
-$('sync').onclick=sync;
+$('sync').onclick=()=>sync(true);
 $('backup').onclick=()=>{
   const payload=JSON.stringify({saved:db});
   $('json').value=payload;
@@ -2174,6 +2196,7 @@ function buildSettings(){
           saveStore('opts',o);
           if(key==='user'&&prev!==o[key]){
             db.at=0;
+            db.fullUser='';
             keep();
           }
           show();

@@ -9,7 +9,6 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -177,7 +176,7 @@ class ChessComSyncRepository(
         const val USER_AGENT = "CookedChessLab/1.0 (Android; contact: silentzy97@gmail.com)"
         private const val MAX_RESPONSE_CHARS = 8 * 1024 * 1024
         private const val INCREMENTAL_OVERLAP_MS = 40L * 24L * 60L * 60L * 1000L
-        private const val INITIAL_SYNC_MONTHS = 6
+        const val MAX_ARCHIVE_MONTHS = 120
         private val USERNAME_REGEX = Regex("^[a-z0-9_-]{2,40}$")
         private val ARCHIVE_YM_REGEX = Regex("/(\\d{4}/\\d{2})$")
 
@@ -186,19 +185,22 @@ class ChessComSyncRepository(
             lastSyncAtMs: Long,
             nowMs: Long
         ): List<String> {
-            val cutoffYm = if (lastSyncAtMs > 0L) {
-                formatYearMonthUtc(lastSyncAtMs - INCREMENTAL_OVERLAP_MS)
-            } else {
-                val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-                cal.timeInMillis = nowMs
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.add(Calendar.MONTH, -(INITIAL_SYNC_MONTHS - 1))
-                formatYearMonthUtc(cal.timeInMillis)
+            val validSorted = allArchives
+                .mapNotNull { url ->
+                    val ym = ARCHIVE_YM_REGEX.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
+                    ym to url
+                }
+                .distinctBy { it.first }
+                .sortedBy { it.first }
+
+            if (lastSyncAtMs <= 0L) {
+                return validSorted.takeLast(MAX_ARCHIVE_MONTHS).map { it.second }
             }
-            return allArchives.filter { url ->
-                val match = ARCHIVE_YM_REGEX.find(url)?.groupValues?.get(1) ?: return@filter false
-                match >= cutoffYm
-            }
+
+            val cutoffYm = formatYearMonthUtc(lastSyncAtMs - INCREMENTAL_OVERLAP_MS)
+            return validSorted
+                .filter { (ym, _) -> ym >= cutoffYm }
+                .map { it.second }
         }
 
         fun formatYearMonthUtc(timestampMs: Long): String {

@@ -75,8 +75,9 @@ class CookedChessLabRobolectricTest {
     }
 
     @Test
-    fun `initial sync selects last 6 months and incremental uses 40 day overlap`() {
+    fun `initial sync selects full archive history and incremental uses 40 day overlap`() {
         val archives = listOf(
+            "https://api.chess.com/pub/player/thesilentachiever/games/2026/12",
             "https://api.chess.com/pub/player/thesilentachiever/games/2026/05",
             "https://api.chess.com/pub/player/thesilentachiever/games/2026/06",
             "https://api.chess.com/pub/player/thesilentachiever/games/2026/07",
@@ -89,8 +90,8 @@ class CookedChessLabRobolectricTest {
         val now = utcMillis(2026, Calendar.DECEMBER, 31)
 
         val initial = ChessComSyncRepository.selectArchiveUrls(archives, 0L, now)
-        assertEquals(6, initial.size)
-        assertTrue(initial.first().endsWith("2026/07"))
+        assertEquals(8, initial.size)
+        assertTrue(initial.first().endsWith("2026/05"))
         assertTrue(initial.last().endsWith("2026/12"))
 
         val lastSync = utcMillis(2026, Calendar.DECEMBER, 15)
@@ -98,6 +99,16 @@ class CookedChessLabRobolectricTest {
         assertEquals(2, incremental.size)
         assertTrue(incremental.first().endsWith("2026/11"))
         assertTrue(incremental.last().endsWith("2026/12"))
+
+        // Safety cap keeps the most recent MAX_ARCHIVE_MONTHS entries
+        val many = (1..130).map { idx ->
+            val year = 2016 + (idx - 1) / 12
+            val month = ((idx - 1) % 12) + 1
+            "https://api.chess.com/pub/player/alice/games/$year/${month.toString().padStart(2, '0')}"
+        }
+        val capped = ChessComSyncRepository.selectArchiveUrls(many, 0L, now)
+        assertEquals(ChessComSyncRepository.MAX_ARCHIVE_MONTHS, capped.size)
+        assertEquals(many.last(), capped.last())
     }
 
     @Test
@@ -499,6 +510,8 @@ class CookedChessLabRobolectricTest {
         assertTrue(appJs.contains("renderRecentGames"))
         assertTrue(appJs.contains("renderHighlights"))
         assertTrue(appJs.contains("__cookedAppResumed"))
+        assertTrue(appJs.contains("db.fullUser"))
+        assertTrue(appJs.contains("Syncing full history..."))
         assertFalse(appJs.contains("const HIGHLIGHTS=["))
     }
 

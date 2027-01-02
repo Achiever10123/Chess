@@ -417,7 +417,8 @@ class CookedChessBridge(
 
     @JavascriptInterface
     fun syncChessCom(username: String, lastSyncAtMs: Double) {
-        val safeLastSync = if (lastSyncAtMs.isFinite() && lastSyncAtMs > 0.0) {
+        // Explicit 0 requests a full monthly archive sync; positive timestamps run incremental sync.
+        val safeLastSync = if (lastSyncAtMs.isFinite() && lastSyncAtMs >= 0.0) {
             lastSyncAtMs.toLong()
         } else {
             backupStore.getLastSyncAt()
