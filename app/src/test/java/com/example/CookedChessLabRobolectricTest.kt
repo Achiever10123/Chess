@@ -905,4 +905,17 @@ class CookedChessLabRobolectricTest {
         assertTrue((result as ApkDownloadResult.Success).apkFile.readBytes().contentEquals(fullApk))
         assertFalse(metaFile.exists())
     }
+
+    @Test
+    fun `resource shrinker keep file preserves recaptcha_site_key for release builds`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val keepResId = context.resources.getIdentifier("keep", "raw", context.packageName)
+        assertTrue("Missing res/raw/keep.xml", keepResId != 0)
+        val keepXml = context.resources.openRawResource(keepResId).bufferedReader().use { it.readText() }
+        assertTrue(keepXml.contains("@string/recaptcha_site_key"))
+
+        val siteKeyResId = context.resources.getIdentifier("recaptcha_site_key", "string", context.packageName)
+        assertTrue("Missing recaptcha_site_key string resource", siteKeyResId != 0)
+        assertTrue(context.getString(siteKeyResId).isNotBlank())
+    }
 }
